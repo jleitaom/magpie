@@ -3,50 +3,80 @@ import MagpieKit
 import SwiftUI
 
 // Magpie design tokens, in three layers (notes/design/KIT.md):
-//   Palette  raw colors. Only this file reads it.
+//   Theme    raw colors for each theme (MagpieKit/Theme.swift, contrast unit-tested). Palette holds
+//            the few that every theme shares. Only this file reads them.
 //   Ink      meaning, with a light and a dark value. Parts read only this.
 //   Metric, Motion, KitType (KitType.swift)  scales.
-// A rebrand changes Palette; a light or dark fix changes Ink. Neither touches a part.
+// A new look is a new Theme; a light or dark fix changes InkSet. Neither touches a part.
 
 enum Palette {
-    static let night950: UInt32 = 0x0E0F11
-    static let night900: UInt32 = 0x17181B
-    static let night800: UInt32 = 0x22242A
-    static let snow50: UInt32 = 0xECECEE
-    static let fog400: UInt32 = 0xA1A1A8
-    static let fog600: UInt32 = 0x6E6E75
-    static let paper50: UInt32 = 0xF4F5F2
     static let paper0: UInt32 = 0xFFFFFF
-    static let paper100: UInt32 = 0xECEEEA
-    static let ink900: UInt32 = 0x1C1D1B
-    static let ink600: UInt32 = 0x55584F
-    static let ink400: UInt32 = 0x8A8D86
-    static let teal300: UInt32 = 0x7FD9D3
-    static let teal600: UInt32 = 0x127A76
-    static let teal700: UInt32 = 0x0E6662
-    static let teal950: UInt32 = 0x132322
-    static let teal50: UInt32 = 0xE3F2F1
     static let amber300: UInt32 = 0xE8CF8A
     static let amber700: UInt32 = 0x8A6A12
 }
 
+/// The theme in use. Observable: a view that reads any `Ink` color redraws when the theme changes.
+@Observable
+final class ThemeStore {
+    static let shared = ThemeStore()
+
+    var theme: Theme {
+        didSet { ink = InkSet.of(theme) }
+    }
+    fileprivate private(set) var ink: InkSet
+
+    private init() {
+        let saved = Theme(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .magpie
+        theme = saved
+        ink = InkSet.of(saved)
+    }
+}
+
+/// The colors a theme decides, each with a light and a dark value. Made once per theme.
+struct InkSet {
+    let window, surface, control, text, secondary, tertiary: Color
+    let accent, accentText, chosen, onChosen, suggest: Color
+
+    private static let all = Dictionary(uniqueKeysWithValues: Theme.allCases.map { ($0, InkSet($0)) })
+
+    /// A theme's colors, to show it before it is chosen (`KitThemeTile`). Everything else reads `Ink`.
+    static func of(_ theme: Theme) -> InkSet { all[theme]! }
+
+    private init(_ theme: Theme) {
+        let light = theme.light, dark = theme.dark
+        window = Color(light: light.window, dark: dark.window)
+        surface = Color(light: light.surface, dark: dark.surface)
+        control = Color(light: light.control, dark: dark.control)
+        text = Color(light: light.text, dark: dark.text)
+        secondary = Color(light: light.secondary, dark: dark.secondary)
+        tertiary = Color(light: light.tertiary, dark: dark.tertiary)
+        accent = Color(hex: theme.accentFill)
+        accentText = Color(light: light.accentText, dark: dark.accentText)
+        chosen = text
+        onChosen = Color(light: light.surface, dark: dark.window)
+        suggest = Color(light: light.suggest, dark: dark.suggest)
+    }
+}
+
 enum Ink {
-    static let window = Color(light: Palette.paper50, dark: Palette.night950)
-    static let surface = Color(light: Palette.paper0, dark: Palette.night900)
-    static let control = Color(light: Palette.paper100, dark: Palette.night800)
-    static let text = Color(light: Palette.ink900, dark: Palette.snow50)
-    static let secondary = Color(light: Palette.ink600, dark: Palette.fog400)
-    static let tertiary = Color(light: Palette.ink400, dark: Palette.fog600)
+    private static var current: InkSet { ThemeStore.shared.ink }
+
+    static var window: Color { current.window }
+    static var surface: Color { current.surface }
+    static var control: Color { current.control }
+    static var text: Color { current.text }
+    static var secondary: Color { current.secondary }
+    static var tertiary: Color { current.tertiary }
+    static var accent: Color { current.accent }
+    static var accentText: Color { current.accentText }
+    static var chosen: Color { current.chosen }
+    static var onChosen: Color { current.onChosen }
+    static var suggest: Color { current.suggest }
     static let hairline = Color(lightAlpha: (0x000000, 0.08), darkAlpha: (0xFFFFFF, 0.08))
     /// A border that must show on its own: a text field on a panel, a dark swatch on a dark window.
     static let edge = Color(lightAlpha: (0x000000, 0.10), darkAlpha: (0xFFFFFF, 0.16))
     static let hover = Color(lightAlpha: (0x000000, 0.05), darkAlpha: (0xFFFFFF, 0.06))
-    static let accent = Color(hex: Palette.teal600)
-    static let accentText = Color(light: Palette.teal700, dark: Palette.teal300)
     static let onAccent = Color(hex: Palette.paper0)
-    static let chosen = Color(light: Palette.ink900, dark: Palette.snow50)
-    static let onChosen = Color(light: Palette.paper0, dark: Palette.night950)
-    static let suggest = Color(light: Palette.teal50, dark: Palette.teal950)
     static let noteLabel = Color(light: Palette.amber700, dark: Palette.amber300)
     static let shadow = Color(lightAlpha: (0x000000, 0.10), darkAlpha: (0x000000, 0.50))
     static let mapGround = Color(light: 0xDCE6E0, dark: 0x1C2A24)
@@ -58,9 +88,9 @@ enum Ink {
     /// A card background from an image's main color (KIT.md "Card"): text on it reads at 7:1 in both modes.
     static func card(tint hex: UInt32?) -> Color {
         guard let hex else { return surface }
-        let color = RGB(hex: hex)
-        let dark = CardTint.dark(from: color, background: RGB(hex: Palette.night950), text: RGB(hex: Palette.snow50))
-        let light = CardTint.light(from: color, text: RGB(hex: Palette.ink900))
+        let color = RGB(hex: hex), theme = ThemeStore.shared.theme
+        let dark = CardTint.dark(from: color, background: RGB(hex: theme.dark.window), text: RGB(hex: theme.dark.text))
+        let light = CardTint.light(from: color, text: RGB(hex: theme.light.text))
         return Color(light: light.hex, dark: dark.hex)
     }
 
@@ -166,6 +196,12 @@ enum Metric {
     static let windowMinimum = CGSize(width: 1040, height: 560)
     /// Settings tabs grow to fit their content up to this, then scroll (fits a 13-inch screen).
     static let settingsMaxHeight: CGFloat = 800
+    /// Theme tiles in Settings: a small window drawn in the theme's own colors.
+    static let themeTileHeight: CGFloat = 64
+    static let themeTileBar: CGFloat = 8
+    static let themeTileCard: CGFloat = 28
+    /// The feather in the Mac's menu bar.
+    static let menuBarIcon = CGSize(width: 18, height: 18)
     /// Traffic lights: center of the close button, and the distance between buttons.
     static let trafficLights = CGPoint(x: 28, y: 28)
     static let trafficLightSpacing: CGFloat = 20
@@ -181,9 +217,19 @@ enum Motion {
 extension View {
     /// The kit's environment for every scene root: accent tint and no system focus ring
     /// (kit parts draw their own).
-    func kitScene() -> some View {
-        tint(Ink.accentText).focusEffectDisabled()
+    func kitScene() -> some View { modifier(KitScene()) }
+}
+
+/// A modifier, not a plain function, so the tint follows the theme.
+private struct KitScene: ViewModifier {
+    func body(content: Content) -> some View {
+        content.tint(Ink.accentText).focusEffectDisabled()
     }
+}
+
+/// The window's ground, behind everything. A view, so it follows the theme.
+struct KitGround: View {
+    var body: some View { Ink.window }
 }
 
 // MARK: - Color helpers

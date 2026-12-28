@@ -40,7 +40,8 @@ Thanks for helping out!
   - `Collections/`: the "N more" panel to find, pin and create piles (`CollectionsPopover.swift`).
     The app says **Pile**; the code says `BlockCollection` and `collection` (the stored model
     and the export format keep their names, so no library needs a migration)
-  - `Settings/`: the Settings window (⌘,), with General and Shortcuts tabs (`SettingsView.swift`)
+  - `MenuBar/`: the feather in the Mac's menu bar and its menu (`MenuBarIcon.swift`)
+  - `Settings/`: the Settings window (⌘,), with General, Appearance and Shortcuts tabs (`SettingsView.swift`)
   - `DesignKit/`: Magpie's own look. Tokens, type, icons, parts (buttons, cards, controls, the
     top bar) and the window chrome
   - `Debug/`: the self-test, snapshot mode and sample data
@@ -62,7 +63,8 @@ Thanks for helping out!
 
 Every screen is built from the kit in `Sources/Magpie/DesignKit/`.
 
-- Colors: views use `Ink.*` only. Each token has a light and a dark value. Card backgrounds come
+- Colors: views use `Ink.*` only. Each token has a light and a dark value, and follows the chosen theme.
+  Themes are in `MagpieKit/Theme.swift`; `ThemeTests` holds every one to the same contrast. Card backgrounds come
   from `Ink.card(tint:)`, which keeps 7:1 contrast (tested in `ColorMath`).
 - Type: `.kitType(.role)`, never `.font(.system…)`. Icons: `KitIconView(icon:)`, never
   `systemName:` outside `DesignKit/`.
@@ -83,6 +85,7 @@ scripts/selftest.sh                      # the app's real actions on a fresh sto
 APP_SELFTEST_NETWORK=1 scripts/selftest.sh   # also fetches real link previews
 scripts/snap.sh                          # every page in light and dark, in /tmp/Magpie-shots
 APP_SNAPSHOT_PAGES=details,settings scripts/snap.sh   # only the pages you changed
+APP_SNAPSHOT_THEME=forest APP_SNAPSHOT_PAGES=all scripts/snap.sh   # another theme
 scripts/grid-lint.sh                     # must print PASS
 ```
 

@@ -231,6 +231,52 @@ enum SelfTest {
             check("from Match my Mac it picks a fixed look", model.appearance != .system)
             model.appearance = theme
 
+            // Themes: the choice is saved, and the colors follow at once. Put back afterwards too.
+            let colors = model.theme
+            model.theme = .magpie
+            let teal = Ink.accentText
+            model.theme = .plum
+            check("choosing a theme changes the colors at once", Ink.accentText != teal && Ink.accentText == InkSet.of(.plum).accentText)
+            check("the theme is remembered", UserDefaults.standard.string(forKey: "theme") == "plum")
+            model.theme = colors
+
+            // Double-clicking the top bar fits the window to the screen, and again puts it back.
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let visible = window.screen?.visibleFrame {
+                let start = window.frame
+                doubleClickTopBar(window)
+                check("double-clicking the top bar fills the screen", WindowFit.isFitted(window.frame, in: visible), "\(window.frame) in \(visible)")
+                doubleClickTopBar(window)
+                check("double-clicking again puts the window back", window.frame == start, "\(window.frame), was \(start)")
+                if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "Window" })?.submenu {
+                    let fit = menu.indexOfItem(withTitle: "Fit to Screen")
+                    if fit >= 0 { menu.performActionForItem(at: fit) }
+                    check("Window → Fit to Screen does the same", fit >= 0 && WindowFit.isFitted(window.frame, in: visible))
+                    if fit >= 0 { menu.performActionForItem(at: fit) }
+                }
+            } else {
+                check("there is a window to double-click", false)
+            }
+
+            // The menu bar icon's menu.
+            var icon: MenuBarIcon? = MenuBarIcon(model: model)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("the feather gets a place in the menu bar", icon?.isInMenuBar == true)
+            icon = nil
+            let feather = MenuBarIcon.items(for: model)
+            let titles = feather.map(\.title)
+            check("the menu bar menu has saving, the newest Blocks and the views",
+                  ["Quick Save…", "Save Screenshot…", "New Note", "Lucky Dip", "Open Magpie", "Settings…", "Quit Magpie"].allSatisfy(titles.contains),
+                  titles.joined(separator: ", "))
+            if let newest = blocks().filter({ $0.status != .archived }).max(by: { $0.createdAt < $1.createdAt }),
+               let item = feather.first(where: { ($0.representedObject as? MenuBarIcon.Action)?.block == newest.uid }) {
+                model.selection = nil
+                _ = item.target?.perform(item.action, with: item)
+                check("choosing a Block there opens it", newest.url == nil ? model.selection == newest.uid : model.lastOpenedURL == newest.url)
+                model.selection = nil
+            } else {
+                check("the menu bar menu lists the newest Block", false)
+            }
+
             // Scopes.
             let all = blocks()
             check("Inbox shows only Inbox blocks", model.blocks(in: .inbox, from: all).allSatisfy { $0.status == .inbox })
@@ -894,6 +940,17 @@ enum SelfTest {
         }
         let widthOK = abs(fitted.width - column) < 1
         return (widthOK, !red, "card \(Int(fitted.width))×\(Int(fitted.height)), rendered \(rendered.width)×\(rendered.height)")
+    }
+
+    /// A real double-click event on the bar's empty left part, just right of the traffic lights.
+    private static func doubleClickTopBar(_ window: NSWindow) {
+        let point = NSPoint(x: Metric.trafficLights.x + Metric.trafficLightSpacing * 4, y: window.frame.height - Metric.barHeight / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+            if let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .now + 1, inMode: .default, dequeue: true) { NSApp.sendEvent(next) }
+        }
     }
 
     private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {

@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- **Double-click the top bar to fit the screen.** Double-click an empty part of the top bar and the window fills the screen, leaving the menu bar and Dock in view. Double-click again to put it back. Also in **Window → Fit to Screen** (⌃⌘M)
+- **Themes.** Choose from Magpie, Midnight, Forest, Plum, Ember and Graphite in **Settings → Appearance** or **View → Appearance**. Each has a dark and a light look, so Dark, Light and Match my Mac work as before
+- **Magpie in the menu bar.** A feather in your Mac's menu bar opens Quick Save, Save Screenshot and New Note, your five newest Blocks, Sort Inbox, Lucky Dip and Rediscover, from any app and with the window closed. Turn it off in **Settings → General**
+
+### Changed
+
+- **Appearance has its own tab in Settings**, with the themes under Dark, Light and Match my Mac
+
 ## [1.3.0] - 2026-11-13
 
 ### Added

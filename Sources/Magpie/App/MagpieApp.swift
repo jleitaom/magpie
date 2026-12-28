@@ -21,7 +21,7 @@ struct MagpieApp: App {
             MainView()
             .environment(model)
             .kitScene()
-            .background(Ink.window)
+            .background(KitGround())
             .background(WindowChrome())
             .frame(minWidth: Metric.windowMinimum.width, minHeight: Metric.windowMinimum.height)
         }
@@ -31,7 +31,7 @@ struct MagpieApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: Metric.windowDefault.width, height: Metric.windowDefault.height)
         .commands {
-            MagpieCommands(model: model, selection: menu.selection, appearance: model.appearance,
+            MagpieCommands(model: model, selection: menu.selection, appearance: model.appearance, theme: model.theme,
                            viewMode: model.viewMode, canSort: model.canSortNow, sortOrder: model.order(for: model.scope),
                            canRediscover: model.canRediscoverNow,
                            pinned: model.pinnedCollections.map { PinnedItem(id: $0.uid, name: $0.name) }, dip: model.dipMenuState,
@@ -54,6 +54,7 @@ struct MagpieCommands: Commands {
     let selection: UUID?
     /// Passed in, not read from the model, so the menu redraws its checkmarks when it changes.
     let appearance: AppearanceChoice
+    let theme: Theme
     /// Also passed in so the menus redraw: the open view, and whether M, D, → and ⌫ sort right now.
     let viewMode: ViewMode
     let canSort: Bool
@@ -75,6 +76,11 @@ struct MagpieCommands: Commands {
             CommandGroup(before: .windowList) {
                 Button("Magpie") { front() }
                     .keyboardShortcut("0")
+                Button("Fit to Screen") {
+                    front()
+                    if let window = WindowFitter.main { WindowFitter.toggle(window) }
+                }
+                .keyboardShortcut("m", modifiers: [.control, .command])
                 Divider()
             }
         }
@@ -272,12 +278,17 @@ struct MagpieCommands: Commands {
         .disabled(viewMode != .gallery && viewMode != .journal)
     }
 
-    /// Dark, Light, Match my Mac, and Switch Dark and Light (⌃⌘T).
+    /// Dark, Light, Match my Mac, the themes, and Switch Dark and Light (⌃⌘T).
     private var appearanceMenu: some View {
         Menu("Appearance") {
             ForEach(AppearanceChoice.allCases) { choice in
                 Toggle(choice.title, isOn: looking(choice))
             }
+            Divider()
+            Picker("Theme", selection: Binding(get: { theme }, set: { model.theme = $0 })) {
+                ForEach(Theme.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
             Divider()
             Button("Switch Dark and Light") { model.toggleAppearance() }
                 .keyboardShortcut("t", modifiers: [.control, .command])

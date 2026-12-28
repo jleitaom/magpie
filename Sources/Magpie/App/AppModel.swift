@@ -159,6 +159,15 @@ final class AppModel {
         }
     }
 
+    /// The color theme, saved like `appearance`. Both apply: every theme has a dark and a light look.
+    var theme: Theme {
+        get { ThemeStore.shared.theme }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "theme")
+            ThemeStore.shared.theme = newValue
+        }
+    }
+
     func applyAppearance() {
         NSApp.appearance = appearance.nsAppearance
     }
@@ -181,6 +190,7 @@ final class AppModel {
         refreshDockBadge()
         registerQuickSave()
         registerScreenshot()
+        refreshMenuBarIcon()
         watchDayChange()
         // Things dropped on the Dock icon before the library was ready.
         if !AppDelegate.pendingURLs.isEmpty {
@@ -1707,6 +1717,34 @@ final class AppModel {
     func refreshDockBadge() {
         let count = rediscoverDockBadge ? rediscoverWaiting : 0
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+    }
+
+    // MARK: Menu bar icon
+
+    /// Set by the main window: how to open it, and Settings, from outside SwiftUI.
+    @ObservationIgnored var openMainWindow: () -> Void = {}
+    @ObservationIgnored var openSettingsWindow: () -> Void = {}
+    @ObservationIgnored private var menuBarIcon: MenuBarIcon?
+
+    /// The feather in the Mac's menu bar (Settings → General).
+    var showsMenuBarIcon: Bool = UserDefaults.standard.object(forKey: "showsMenuBarIcon") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(showsMenuBarIcon, forKey: "showsMenuBarIcon")
+            refreshMenuBarIcon()
+        }
+    }
+
+    private func refreshMenuBarIcon() {
+        // Test runs don't put a second feather beside the Magpie you use.
+        let shown = showsMenuBarIcon && !SelfTest.requested && ProcessInfo.processInfo.environment["APP_SNAPSHOT"] == nil
+        if !shown { menuBarIcon = nil } else if menuBarIcon == nil { menuBarIcon = MenuBarIcon(model: self) }
+    }
+
+    /// Brings Magpie forward with its window, then does the action there.
+    func front(_ action: () -> Void = {}) {
+        openMainWindow()
+        NSApp.activate()
+        action()
     }
 
     // MARK: Helpers

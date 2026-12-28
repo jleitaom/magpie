@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import MagpieKit
 import SwiftData
 import SwiftUI
 
@@ -9,6 +10,7 @@ import SwiftUI
 /// settings-<tab>-light.png and settings-<tab>-dark.png for every Settings tab, then quits.
 /// APP_SNAPSHOT_PAGES=all,details limits the pages (SnapshotPage). Add "settings" to include Settings.
 /// APP_SNAPSHOT_SIZE=1500x885 sets the window's size in points.
+/// APP_SNAPSHOT_THEME=forest uses another theme (Theme). Without it, always Magpie's own, whatever you chose.
 enum Snapshot {
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
         let env = ProcessInfo.processInfo.environment
@@ -36,6 +38,8 @@ enum Snapshot {
                 window.setContentSize(NSSize(width: size[0], height: size[1]))
                 window.center()
             }
+            // Set on the store, not the model, so your saved theme stays as it is.
+            ThemeStore.shared.theme = env["APP_SNAPSHOT_THEME"].flatMap(Theme.init) ?? .magpie
             try? await Task.sleep(for: .seconds(1.5))
             for mode in ["light", "dark"] {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)

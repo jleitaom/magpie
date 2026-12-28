@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Block.createdAt, order: .reverse) private var blocks: [Block]
     @Query(sort: \BlockCollection.sortIndex) private var collections: [BlockCollection]
@@ -92,6 +93,9 @@ struct MainView: View {
         .collectionDeleteAlert(when: !model.showsCollections)
         .tagPrompts(when: !model.showsCollections)
         .task {
+            // The menu bar icon works with this window closed, so it keeps how to open both.
+            model.openMainWindow = { openWindow(id: "main") }
+            model.openSettingsWindow = { openSettings() }
             model.start()
             SeedData.insertIfRequested(into: model)
             SelfTest.runIfRequested(model: model)
@@ -151,6 +155,7 @@ struct TopBar: View {
         }
         .padding(.horizontal, Space.lg)
         .frame(height: Metric.barHeight)
+        .background(TitleBarArea())
     }
 
     private func pill(maxPins: Int) -> some View {
