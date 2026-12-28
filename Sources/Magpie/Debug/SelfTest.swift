@@ -123,6 +123,26 @@ enum SelfTest {
                 if let six { check("a pile that isn't pinned doesn't move", !model.movePin(six.uid, onto: bar[0].uid) && !model.canStepPin(six, left: true)) }
                 model.stepPin(bar[4], left: false)
                 check("Move Right in Top Bar swaps it with its neighbour", names() == ["Two", "Five", "Three", "One", "Four"], names().joined(separator: " "))
+                // A real drag on the tabs, with mouse events: the window must hold still.
+                for (index, item) in bar.enumerated() { item.pinIndex = index }
+                model.save()
+                try? await Task.sleep(for: .milliseconds(400))
+                let shown = bar.filter { WindowHoldArea.frame(of: $0.uid) != nil }
+                if shown.count > 1, let first = shown.first, let last = shown.last {
+                    let expected = Pins.dropped(first.uid, onto: last.uid, in: bar.map(\.uid))
+                    let scope = model.scope
+                    let held = await dragTab(first.uid, to: last.uid)
+                    check("dragging a tab past the others moves its pile", model.pinnedCollections.map(\.uid) == expected, names().joined(separator: " "))
+                    check("…without moving the window or opening the pile", held && model.scope == scope)
+                    _ = await dragTab(first.uid, to: shown[0].uid, first: true)
+                    check("dragging it back restores the order", names() == bar.map(\.name), names().joined(separator: " "))
+                    _ = await dragTab(first.uid, to: first.uid)
+                    check("a plain click on a tab still opens its pile", model.scope == .collection(first.uid))
+                    check("the window can be moved again afterwards", WindowHoldArea.frame(of: first.uid)?.window.isMovable == true)
+                    model.scope = scope
+                } else {
+                    check("the top bar shows tabs to drag", false, "\(shown.count) shown")
+                }
                 // Back to the order the later checks expect.
                 for (index, item) in bar.enumerated() { item.pinIndex = index }
                 model.save()
@@ -242,17 +262,28 @@ enum SelfTest {
 
             // Double-clicking the top bar fits the window to the screen, and again puts it back.
             if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let visible = window.screen?.visibleFrame {
+                // From a normal size, whatever size the window opened at: that could already be the whole screen.
+                let opened = window.frame
+                let size = Metric.windowDefault
+                window.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height),
+                                display: true)
+                try? await Task.sleep(for: .milliseconds(600))
                 let start = window.frame
+                check("the window starts at a normal size", !WindowFit.isFitted(start, in: visible), "\(start)")
                 doubleClickTopBar(window)
+                try? await Task.sleep(for: .seconds(1))   // Stage Manager may narrow it a moment later
                 check("double-clicking the top bar fills the screen", WindowFit.isFitted(window.frame, in: visible), "\(window.frame) in \(visible)")
                 doubleClickTopBar(window)
+                try? await Task.sleep(for: .milliseconds(600))
                 check("double-clicking again puts the window back", window.frame == start, "\(window.frame), was \(start)")
                 if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "Window" })?.submenu {
                     let fit = menu.indexOfItem(withTitle: "Fit to Screen")
                     if fit >= 0 { menu.performActionForItem(at: fit) }
-                    check("Window → Fit to Screen does the same", fit >= 0 && WindowFit.isFitted(window.frame, in: visible))
-                    if fit >= 0 { menu.performActionForItem(at: fit) }
+                    try? await Task.sleep(for: .seconds(1))
+                    check("Window → Fit to Screen does the same", fit >= 0 && WindowFit.isFitted(window.frame, in: visible),
+                          "\(window.frame) in \(visible), was \(start)")
                 }
+                window.setFrame(opened, display: true)
             } else {
                 check("there is a window to double-click", false)
             }
@@ -983,6 +1014,31 @@ enum SelfTest {
             NSApp.postEvent(event, atStart: false)
             if let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .now + 1, inMode: .default, dequeue: true) { NSApp.sendEvent(next) }
         }
+    }
+
+    /// Presses the tab, slides it over `target` in steps, and lets go. The same tab: a click.
+    /// `first`: to the left end. `capture` runs mid-drag. True when the window stayed where it was.
+    static func dragTab(_ uid: UUID, to target: UUID, first: Bool = false, capture: (() -> Void)? = nil) async -> Bool {
+        guard let from = WindowHoldArea.frame(of: uid), let to = WindowHoldArea.frame(of: target) else { return false }
+        let window = from.window, start = window.frame
+        let y = from.frame.midY, x = from.frame.midX
+        let end = first ? x - window.frame.width / 2 : target == uid ? x : to.frame.maxX
+        func send(_ type: NSEvent.EventType, _ x: CGFloat) async {
+            guard let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                 pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        await send(.leftMouseDown, x)
+        if end != x { for step in 1...8 { await send(.leftMouseDragged, x + (end - x) * CGFloat(step) / 8) } }
+        if let capture {
+            try? await Task.sleep(for: .milliseconds(600))
+            capture()
+        }
+        await send(.leftMouseUp, end)
+        try? await Task.sleep(for: .seconds(1))   // the spring, then the save
+        return window.frame == start
     }
 
     private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {

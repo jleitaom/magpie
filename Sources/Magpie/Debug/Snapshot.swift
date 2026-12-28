@@ -70,6 +70,14 @@ enum Snapshot {
                     } else if page == .quickSave {
                         if let panel = model.quickSavePanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
                         model.quickSavePanel.close()
+                    } else if page == .tabDrag {
+                        // The first pinned tab held over the third, with real mouse events, then put back.
+                        let pinned = model.pinnedCollections
+                        if pinned.count > 2 {
+                            _ = await SelfTest.dragTab(pinned[0].uid, to: pinned[2].uid) { capture(to: "\(dir)/\(page.rawValue)-\(mode).png") }
+                            for (index, pile) in pinned.enumerated() { pile.pinIndex = index }
+                            model.save()
+                        }
                     } else if page.isMenuBarPanel {
                         if let panel = model.menuBarPanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
                         model.menuBarPanel.close()
@@ -152,7 +160,7 @@ enum SnapshotPage: String, CaseIterable {
     /// Blocks the empty Archive page took out of the Archive, to put back for the next page.
     @MainActor static var unarchived: [(UUID, BlockStatus)] = []
 
-    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser, menuBar, menuBarSaved, menuBarDrop
+    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser, menuBar, menuBarSaved, menuBarDrop, tabDrag
 
     /// Pages that open a popover. Their snapshot is the popover alone.
     var hasPopover: Bool { self == .collections || self == .newBlock || self == .rename || self == .sortMenu }
@@ -249,6 +257,8 @@ enum SnapshotPage: String, CaseIterable {
             let page = URL(string: "https://www.inkandswitch.com/essay/local-first")!
             model.menuBarPanel.show(QuickSaveDraft(content: .web(page), title: "Local-first software", source: "From Safari"))
             if self == .menuBarSaved { model.menuBarPanel.state.saved = PanelSave(message: "Saved to the Inbox", title: "Local-first software") }
+        case .tabDrag:
+            model.scope = .all
         case .menuBarDrop:
             model.menuBarPanel.showPiles()
         case .shopping:

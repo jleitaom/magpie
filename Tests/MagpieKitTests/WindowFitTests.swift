@@ -29,4 +29,15 @@ struct WindowFitTests {
         let next = WindowFit.next(current: screen, visible: screen, previous: elsewhere, fallback: fallback)
         #expect(screen.contains(next))
     }
+
+    @Test("a window Stage Manager narrowed for its strip still counts as filling the screen")
+    func stageManager() {
+        let screen = CGRect(x: -539, y: 982, width: 2560, height: 1410)
+        let narrowed = CGRect(x: -339, y: 982, width: 2360, height: 1410)
+        let before = CGRect(x: 100, y: 1100, width: 1200, height: 800)
+        #expect(WindowFit.isFitted(narrowed, in: screen))
+        #expect(WindowFit.next(current: narrowed, visible: screen, previous: before, fallback: CGSize(width: 1200, height: 800)) == before)
+        // Half the screen is a tiled window, not a fitted one.
+        #expect(!WindowFit.isFitted(CGRect(x: -539, y: 982, width: 1280, height: 1410), in: screen))
+    }
 }

@@ -167,6 +167,8 @@ enum Metric {
     static let stackStep: CGFloat = 12       // how far each card behind the big one is inset and lowered
     static let mapRoad: CGFloat = 10
     static let tabPadding: CGFloat = 14
+    static let tabGap: CGFloat = 2
+    static let tabDragStart: CGFloat = 4     // a press that moves less is still a click
     static let chipPadding: CGFloat = 12
     static let buttonPadding: CGFloat = 14
     static let focusRing: CGFloat = 2

@@ -76,27 +76,36 @@ struct TitleBarArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Area() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 
+    private static var monitor: Any?
+
+    /// Presses are caught on their way in, not in the view's `mouseDown`: once a tab has been
+    /// dragged, SwiftUI's gestures keep presses on the bar to themselves and the view gets none.
+    private static func watch() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            guard let window = event.window, let frame = window.contentView?.superview else { return event }
+            Area.isAsking = true
+            defer { Area.isAsking = false }
+            // The bar only gets what no button or tab in front of it takes.
+            guard frame.hitTest(event.locationInWindow) is Area else { return event }
+            if event.clickCount == 2 { WindowFitter.toggle(window) } else if event.clickCount == 1 { window.performDrag(with: event) }
+            return nil
+        }
+    }
+
     private final class Area: NSView {
+        /// Only while a press is being placed: scrolling over the bar still scrolls the cards under it.
+        static var isAsking = false
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let window { WindowFitter.main = window }
-        }
-
-        /// This view starts the drag itself, so it also gets to see the double-click.
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-
-        /// Only for clicks: scrolling over the bar still scrolls the cards under it.
-        override func hitTest(_ point: NSPoint) -> NSView? {
-            switch NSApp.currentEvent?.type {
-            case .leftMouseDown, .leftMouseUp, .leftMouseDragged: super.hitTest(point)
-            default: nil
-            }
-        }
-
-        override func mouseDown(with event: NSEvent) {
             guard let window else { return }
-            if event.clickCount == 2 { WindowFitter.toggle(window) } else if event.clickCount == 1 { window.performDrag(with: event) }
+            WindowFitter.main = window
+            TitleBarArea.watch()
         }
+
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { Self.isAsking ? super.hitTest(point) : nil }
     }
 }

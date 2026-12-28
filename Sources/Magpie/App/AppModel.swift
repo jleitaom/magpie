@@ -690,8 +690,7 @@ final class AppModel {
     }
 
     /// Top bar order: `moving` takes the place of `target`. All and Inbox aren't piles, so they
-    /// never move. ⌘3–⌘7 follow the new order. Nothing in the window calls this yet: it's for
-    /// dragging tabs, which was tried and taken out in 1.3.0 (notes/STORIES.md, S-080).
+    /// never move. ⌘3–⌘7 follow the new order. Dragging a tab calls this when it lands (S-080).
     @discardableResult
     func movePin(_ moving: UUID, onto target: UUID) -> Bool {
         applyPinOrder(Pins.dropped(moving, onto: target, in: pinnedCollections.map(\.uid)))

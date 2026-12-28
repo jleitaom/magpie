@@ -121,6 +121,23 @@ struct TopBar: View {
     let inboxCount: Int
     var allBlocks: [Block] = []
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Each pinned tab's width, and the drag in progress. Kept here, not in the tabs, because
+    /// `ViewThatFits` builds and drops copies of the bar.
+    @State private var tabWidths: [UUID: CGFloat] = [:]
+    @State private var slide: Slide?
+    @GestureState private var isPressing = false
+
+    /// A pinned tab being dragged along the bar (S-080).
+    private struct Slide {
+        let uid: UUID
+        let order: [UUID]
+        let drag: TabDrag
+        var offset: CGFloat = 0
+        var target: Int
+        var isSettling = false
+    }
+
     /// The right-hand controls' width, mirrored on the left so the pill stays centered.
     private let sideWidth = Metric.barSideWidth
 
@@ -156,6 +173,51 @@ struct TopBar: View {
         .padding(.horizontal, Space.lg)
         .frame(height: Metric.barHeight)
         .background(TitleBarArea())
+        // Also when the gesture is cancelled, so a tab never stays lifted.
+        .onChange(of: isPressing) { _, pressing in if !pressing { settle() } }
+    }
+
+    // MARK: Dragging a pinned tab
+
+    private func follow(_ uid: UUID, in order: [UUID], translation: CGFloat) {
+        if slide?.isSettling == true { land() }   // grabbed again before the last one settled
+        if slide == nil {
+            guard let index = order.firstIndex(of: uid),
+                  let drag = TabDrag(widths: order.map { Double(tabWidths[$0] ?? 0) }, gap: Metric.tabGap, moving: index) else { return }
+            slide = Slide(uid: uid, order: order, drag: drag, target: index)
+        }
+        guard var next = slide, next.uid == uid else { return }
+        next.offset = next.drag.travel(for: translation)
+        next.target = next.drag.target(for: translation)
+        slide = next
+    }
+
+    /// Let go: the tab springs into the gap, then the new order is saved.
+    private func settle() {
+        guard let current = slide, !current.isSettling else { return }
+        slide?.isSettling = true
+        guard !reduceMotion else { land(); return }
+        withAnimation(Motion.panel, completionCriteria: .logicallyComplete) {
+            slide?.offset = current.drag.restingOffset(at: current.target)
+        } completion: {
+            if slide?.uid == current.uid, slide?.isSettling == true { land() }
+        }
+    }
+
+    /// The saved order puts every tab where it already looks to be, so nothing moves.
+    private func land() {
+        guard let done = slide else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            slide = nil
+            _ = model.movePin(done.uid, onto: done.order[done.target])
+        }
+    }
+
+    private func offset(of uid: UUID) -> CGFloat {
+        guard let slide, let index = slide.order.firstIndex(of: uid) else { return 0 }
+        return uid == slide.uid ? slide.offset : slide.drag.shift(of: index, target: slide.target)
     }
 
     private func pill(maxPins: Int) -> some View {
@@ -171,7 +233,7 @@ struct TopBar: View {
         return KitPillBar {
             tab("All", scope: .all)
             tab("Inbox", scope: .inbox, count: inboxCount)
-            ForEach(pinned) { collectionTab($0) }
+            ForEach(pinned) { pinnedTab($0, in: pinned.map(\.uid)) }
             if let extra { collectionTab(extra) }
             if shown == .archive {
                 tab(model.placeName(shown), scope: shown)
@@ -192,26 +254,40 @@ struct TopBar: View {
         }
     }
 
+    /// A pinned pile's tab: drag it along the bar to rearrange. All, Inbox and passing tabs stay put.
+    private func pinnedTab(_ target: BlockCollection, in order: [UUID]) -> some View {
+        let uid = target.uid
+        let lifted = slide?.uid == uid
+        return collectionTab(target, isLifted: lifted)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { tabWidths[uid] = $0 }
+            .background(WindowHoldArea(id: uid))
+            .kitTabSlide(offset(of: uid), isLifted: lifted, reduceMotion: reduceMotion)
+            .highPriorityGesture(DragGesture(minimumDistance: Metric.tabDragStart, coordinateSpace: .global)
+                .updating($isPressing) { _, pressing, _ in pressing = true }
+                .onChanged { follow(uid, in: order, translation: $0.translation.width) },
+                                 isEnabled: model.renamingCollection != uid)
+    }
+
     @ViewBuilder
-    private func collectionTab(_ target: BlockCollection) -> some View {
+    private func collectionTab(_ target: BlockCollection, isLifted: Bool = false) -> some View {
         if model.renamingCollection == target.uid, !model.showsCollections {
             KitTabField(initial: target.name,
                         onCommit: { model.rename(target, to: $0) },
                         onCancel: { model.renamingCollection = nil })
         } else {
-            tab(target.name, scope: .collection(target.uid))
+            tab(target.name, scope: .collection(target.uid), isLifted: isLifted)
                 .contextMenu { CollectionMenu(target: target) }
         }
     }
 
-    private func tab(_ title: String, scope: Scope, count: Int? = nil) -> some View {
+    private func tab(_ title: String, scope: Scope, count: Int? = nil, isLifted: Bool = false) -> some View {
         Button(title) {
             model.scope = scope
             model.endSearch()
             if model.viewMode != .gallery && model.viewMode != .journal { model.show(.gallery) }
             model.selection = nil
         }
-        .buttonStyle(KitTabStyle(isSelected: shownScope == scope, count: count))
+        .buttonStyle(KitTabStyle(isSelected: shownScope == scope, count: count, isLifted: isLifted))
     }
 
     /// The place the window is working on, which is the tab to highlight: the Inbox while

@@ -7,7 +7,7 @@ struct KitPillBar<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        HStack(spacing: 2) { content }
+        HStack(spacing: Metric.tabGap) { content }
             .padding(Metric.pillInset)
             .background(Capsule().fill(Ink.surface))
             .overlay(Capsule().strokeBorder(Ink.hairline))
@@ -27,15 +27,18 @@ struct KitBarDivider: View {
 struct KitTabStyle: ButtonStyle {
     var isSelected = false
     var count: Int?
+    /// Being dragged along the bar: solid, with a shadow, over the tabs it passes.
+    var isLifted = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Part(configuration: configuration, isSelected: isSelected, count: count)
+        Part(configuration: configuration, isSelected: isSelected, count: count, isLifted: isLifted)
     }
 
     private struct Part: View {
         let configuration: Configuration
         let isSelected: Bool
         let count: Int?
+        let isLifted: Bool
         @Environment(\.forcedPartState) private var forced
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
@@ -52,10 +55,11 @@ struct KitTabStyle: ButtonStyle {
                 }
             }
             .fixedSize()
-            .foregroundStyle(on ? Ink.onChosen : state == .rest || state == .disabled ? Ink.secondary : Ink.text)
+            .foregroundStyle(on ? Ink.onChosen : !isLifted && (state == .rest || state == .disabled) ? Ink.secondary : Ink.text)
             .padding(.horizontal, Metric.tabPadding)
             .frame(height: Metric.control)
-            .background(Capsule().fill(on ? Ink.chosen : state.isActive ? Ink.hover : .clear))
+            .background(Capsule().fill(on ? Ink.chosen : isLifted ? Ink.control : state.isActive ? Ink.hover : .clear)
+                .shadow(color: isLifted ? Ink.shadow : .clear, radius: Metric.barShadowRadius / 2, y: Metric.barShadowY / 2))
             .kitFocusRing(Capsule(), state: state)
             .opacity(state == .disabled ? 0.4 : 1)
             .contentShape(Capsule())

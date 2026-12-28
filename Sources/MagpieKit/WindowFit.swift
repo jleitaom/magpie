@@ -12,9 +12,15 @@ public enum WindowFit {
         return CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height)
     }
 
-    /// Whether the window already fills the screen, give or take a rounding point.
+    /// The most Stage Manager keeps for its strip of windows, at one side of the screen.
+    static let strip: CGFloat = 240
+
+    /// Whether the window already fills the screen, give or take a rounding point. With Stage
+    /// Manager on, macOS narrows a window that fills the screen to leave its strip free, and
+    /// that still counts.
     public static func isFitted(_ frame: CGRect, in visible: CGRect) -> Bool {
-        abs(frame.minX - visible.minX) <= 2 && abs(frame.minY - visible.minY) <= 2
-            && abs(frame.width - visible.width) <= 2 && abs(frame.height - visible.height) <= 2
+        let left = frame.minX - visible.minX, right = visible.maxX - frame.maxX
+        return abs(frame.minY - visible.minY) <= 2 && abs(frame.height - visible.height) <= 2
+            && min(left, right) >= -2 && min(left, right) <= 2 && max(left, right) <= strip
     }
 }
