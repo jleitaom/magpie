@@ -241,7 +241,12 @@ struct TopBar: View {
         return KitPillBar {
             tab("All", scope: .all)
             tab("Inbox", scope: .inbox, count: inboxCount)
-            ForEach(pinned) { pinnedTab($0, in: pinned.map(\.uid)) }
+            // Between the dividers: the piles you arrange. What's outside them stays put.
+            if !pinned.isEmpty {
+                KitBarDivider()
+                ForEach(pinned) { pinnedTab($0, in: pinned.map(\.uid)) }
+            }
+            KitBarDivider()
             if let extra { collectionTab(extra) }
             if shown == .archive {
                 tab(model.placeName(shown), scope: shown)
@@ -250,7 +255,6 @@ struct TopBar: View {
                 tab("# \(tag.name)", scope: .tag(tag.uid))
                     .contextMenu { TagMenu(tag: tag) }
             }
-            KitBarDivider()
             Button { model.showsCollections.toggle() } label: {
                 HStack(spacing: Metric.inlineGap) {
                     Text(hidden > 0 ? "\(hidden) more" : "Piles")
@@ -270,6 +274,7 @@ struct TopBar: View {
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { tabWidths[uid] = $0 }
             .background(WindowHoldArea(id: uid))
             .kitTabSlide(offset(of: uid), isLifted: lifted, reduceMotion: reduceMotion)
+            .pointerStyle(order.count > 1 ? (lifted ? .grabActive : .grabIdle) : nil)
             .highPriorityGesture(DragGesture(minimumDistance: Metric.tabDragStart, coordinateSpace: .global)
                 .updating($isPressing) { _, pressing, _ in pressing = true }
                 .onChanged { follow(uid, in: order, translation: $0.translation.width) },

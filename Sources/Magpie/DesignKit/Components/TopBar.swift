@@ -15,10 +15,11 @@ struct KitPillBar<Content: View>: View {
     }
 }
 
-/// A thin divider between groups inside a pill bar.
+/// A divider between groups inside a pill bar. Clearly visible: it's what says which tabs can
+/// be dragged.
 struct KitBarDivider: View {
     var body: some View {
-        Capsule().fill(Ink.hairline).frame(width: 1, height: Metric.dividerHeight).padding(.horizontal, Space.xs)
+        Capsule().fill(Ink.tertiary.opacity(0.6)).frame(width: 1, height: Metric.dividerHeight).padding(.horizontal, Space.sm)
     }
 }
 

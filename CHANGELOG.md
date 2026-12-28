@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - **Double-click the top bar to fit the screen.** Double-click an empty part of the top bar and the window fills the screen, leaving the menu bar and Dock in view. Double-click again to put it back. Also in **Window → Fit to Screen** (⌃⌘M)
 - **Themes.** Choose from Magpie, Midnight, Forest, Plum, Ember and Graphite in **Settings → Appearance** or **View → Appearance**. Each has a dark and a light look, so Dark, Light and Match my Mac work as before
-- **Drag your pinned piles into order.** Grab a pile’s tab in the top bar and slide it along: the others step aside as it passes, and it settles where you let go. ⌘3–⌘7 follow the new order. All and Inbox stay where they are
+- **Drag your pinned piles into order.** Grab a pile’s tab in the top bar and slide it along: the others step aside as it passes, and it settles where you let go. ⌘3–⌘7 follow the new order. Dividers now set your pinned piles apart from All and Inbox, which stay where they are
 - **Magpie in the menu bar.** Click the feather in your Mac’s menu bar for a small panel that works from any app, even with the window closed: save the page you’re on into any pile (with Undo), take a screenshot, write a note, open one of your three newest Blocks, or go to Sort Inbox and Lucky Dip. **Drag a link, picture, file or text onto the feather** and choose the pile to drop it on. Right-click it for Settings and Quit. Turn it off in **Settings → General**
 - **Copied passwords stay private.** Quick Save and the menu bar panel ignore what a password manager marks as private on the clipboard
 
