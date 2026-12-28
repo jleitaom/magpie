@@ -88,7 +88,10 @@ struct TitleBarArea: NSViewRepresentable {
             defer { Area.isAsking = false }
             // The bar only gets what no button or tab in front of it takes.
             guard frame.hitTest(event.locationInWindow) is Area else { return event }
-            if event.clickCount == 2 { WindowFitter.toggle(window) } else if event.clickCount == 1 { window.performDrag(with: event) }
+            if event.clickCount == 2 { WindowFitter.toggle(window) } else if event.clickCount == 1 {
+                window.isMovable = true   // `WindowHoldArea` holds it still here
+                window.performDrag(with: event)
+            }
             return nil
         }
     }

@@ -138,7 +138,12 @@ enum SelfTest {
                     check("dragging it back restores the order", names() == bar.map(\.name), names().joined(separator: " "))
                     _ = await dragTab(first.uid, to: first.uid)
                     check("a plain click on a tab still opens its pile", model.scope == .collection(first.uid))
-                    check("the window can be moved again afterwards", WindowHoldArea.frame(of: first.uid)?.window.isMovable == true)
+                    if let tab = WindowHoldArea.frame(of: first.uid) {
+                        let bar = tab.frame.midY, holds = { (x: CGFloat, y: CGFloat) in WindowHoldArea.holds(tab.window, pointer: NSPoint(x: x, y: y)) }
+                        check("the window holds still under the tabs and the rest of the bar", holds(tab.frame.midX, bar) && holds(tab.window.frame.width - 4, bar))
+                        check("…but not at the traffic lights or over the cards, so it can be tiled",
+                              !holds(Metric.trafficLights.x, bar) && !holds(tab.frame.midX, tab.window.frame.height / 2))
+                    }
                     model.scope = scope
                 } else {
                     check("the top bar shows tabs to drag", false, "\(shown.count) shown")

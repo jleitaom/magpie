@@ -173,6 +173,14 @@ struct TopBar: View {
         .padding(.horizontal, Space.lg)
         .frame(height: Metric.barHeight)
         .background(TitleBarArea())
+        // The window never moves by itself from the bar; `TitleBarArea` moves it. The area starts
+        // below the bar, so it's in force before the pointer gets to a tab, and leaves out the
+        // traffic lights, whose green button tiles the window.
+        .background(alignment: .topTrailing) {
+            WindowHoldArea()
+                .frame(height: Metric.barHeight + Metric.holdMargin)
+                .padding(.leading, Metric.trafficLights.x + Metric.trafficLightSpacing * 3)
+        }
         // Also when the gesture is cancelled, so a tab never stays lifted.
         .onChange(of: isPressing) { _, pressing in if !pressing { settle() } }
     }
