@@ -24,6 +24,21 @@ struct WindowFitTests {
         #expect(WindowFit.next(current: small, visible: small, previous: nil, fallback: fallback) == small)
     }
 
+    @Test("on a screen smaller than the window can be, it still fits and goes back")
+    func aScreenSmallerThanTheWindow() {
+        let small = CGRect(x: 0, y: 60, width: 1024, height: 677)
+        let area = WindowFit.area(visible: small, minimum: CGSize(width: 1040, height: 592))
+        #expect(area == CGRect(x: 0, y: 60, width: 1040, height: 677))
+        let before = CGRect(x: -88, y: 60, width: 1200, height: 677)
+        let fitted = WindowFit.next(current: before, visible: area, previous: nil, fallback: fallback)
+        #expect(fitted == area)
+        #expect(WindowFit.next(current: fitted, visible: area, previous: before, fallback: fallback) == before)
+        // Too short as well: the top of the window stays on the screen.
+        #expect(WindowFit.area(visible: CGRect(x: 0, y: 60, width: 1024, height: 500), minimum: CGSize(width: 1040, height: 592)).maxY == 560)
+        // Any larger screen is filled exactly.
+        #expect(WindowFit.area(visible: screen, minimum: CGSize(width: 1040, height: 592)) == screen)
+    }
+
     @Test func aFrameFromAScreenThatIsGoneIsNotUsed() {
         let elsewhere = CGRect(x: 4000, y: 0, width: 1200, height: 800)
         let next = WindowFit.next(current: screen, visible: screen, previous: elsewhere, fallback: fallback)
