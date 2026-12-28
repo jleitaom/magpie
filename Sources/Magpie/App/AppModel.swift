@@ -89,6 +89,36 @@ enum Incoming: Sendable {
     case text(String)
 }
 
+/// What the menu bar panel just saved, and what it takes to undo it.
+struct PanelSave {
+    /// A Block that was already saved, as it was before.
+    struct Before {
+        let uid: UUID
+        private let createdAt: Date, status: BlockStatus, archivedFrom: String?, pile: BlockCollection?
+
+        init(_ block: Block) {
+            uid = block.uid
+            createdAt = block.createdAt
+            status = block.status
+            archivedFrom = block.statusBeforeArchiveRaw
+            pile = block.collection
+        }
+
+        func restore(_ block: Block) {
+            block.createdAt = createdAt
+            block.status = status
+            block.statusBeforeArchiveRaw = archivedFrom
+            block.collection = pile
+        }
+    }
+
+    var created: [UUID] = []
+    var known: [Before] = []
+    /// "Saved to Reading", "Already in Shopping".
+    var message = ""
+    var title = ""
+}
+
 /// App-wide state and every action. Views read it and call it; they never change the data directly.
 @Observable
 final class AppModel {
@@ -159,6 +189,15 @@ final class AppModel {
         }
     }
 
+    /// The color theme, saved like `appearance`. Both apply: every theme has a dark and a light look.
+    var theme: Theme {
+        get { ThemeStore.shared.theme }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "theme")
+            ThemeStore.shared.theme = newValue
+        }
+    }
+
     func applyAppearance() {
         NSApp.appearance = appearance.nsAppearance
     }
@@ -181,6 +220,7 @@ final class AppModel {
         refreshDockBadge()
         registerQuickSave()
         registerScreenshot()
+        refreshMenuBarIcon()
         watchDayChange()
         // Things dropped on the Dock icon before the library was ready.
         if !AppDelegate.pendingURLs.isEmpty {
@@ -301,31 +341,36 @@ final class AppModel {
         return block
     }
 
-    func save(_ incoming: Incoming) {
+    /// Nil when there was nothing in it (blank text).
+    @discardableResult
+    func save(_ incoming: Incoming) -> Block? {
         switch incoming {
         case .web(let url):
-            save(url: url)
+            return save(url: url)
         case .file(let url):
             if let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
                let data = try? Data(contentsOf: url) {
-                saveImage(data, name: url.deletingPathExtension().lastPathComponent)
+                return saveImage(data, name: url.deletingPathExtension().lastPathComponent)
             } else {
                 let block = Block(kind: .file, title: url.deletingPathExtension().lastPathComponent)
                 block.urlString = url.absoluteString
                 block.siteName = url.pathExtension.uppercased().isEmpty ? "File" : url.pathExtension.uppercased() + " file"
                 place(block)
+                return block
             }
         case .image(let data, let name):
-            saveImage(data, name: name)
+            return saveImage(data, name: name)
         case .text(let text):
             if let url = Links.parse(text) {
-                save(url: url)
+                return save(url: url)
             } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let block = Block(kind: .note, title: Titles.firstLine(text))
                 block.bodyText = text
                 block.siteName = "Note"
                 place(block)
+                return block
             }
+            return nil
         }
     }
 
@@ -370,7 +415,7 @@ final class AppModel {
     func paste(from pasteboard: NSPasteboard = .general) {
         let items = Self.read(pasteboard)
         guard !items.isEmpty else { flash("Nothing to paste"); return }
-        items.forEach(save)
+        for item in items { save(item) }
         if items.count > 1 { flash("Saved \(items.count) blocks") }
     }
 
@@ -645,8 +690,7 @@ final class AppModel {
     }
 
     /// Top bar order: `moving` takes the place of `target`. All and Inbox aren't piles, so they
-    /// never move. ⌘3–⌘7 follow the new order. Nothing in the window calls this yet: it's for
-    /// dragging tabs, which was tried and taken out in 1.3.0 (notes/STORIES.md, S-080).
+    /// never move. ⌘3–⌘7 follow the new order. Dragging a tab calls this when it lands (S-080).
     @discardableResult
     func movePin(_ moving: UUID, onto target: UUID) -> Bool {
         applyPinOrder(Pins.dropped(moving, onto: target, in: pinnedCollections.map(\.uid)))
@@ -1707,6 +1751,101 @@ final class AppModel {
     func refreshDockBadge() {
         let count = rediscoverDockBadge ? rediscoverWaiting : 0
         NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+    }
+
+    // MARK: Menu bar icon
+
+    @ObservationIgnored private(set) lazy var menuBarPanel = MenuBarPanel(model: self)
+    @ObservationIgnored private(set) lazy var menuTarget = MenuTarget(model: self)
+
+    /// Runs the feather's right-click items: a menu item needs an object to call.
+    final class MenuTarget: NSObject {
+        private unowned let model: AppModel
+        init(model: AppModel) { self.model = model }
+        @objc func settings() { NSApp.activate(); model.openSettingsWindow() }
+    }
+
+    /// Saves from the menu bar panel into a pile (nil: the Inbox), whatever the window shows.
+    /// A link that's already saved stays where it is, unless a pile was chosen for it.
+    func saveFromPanel(_ items: [Incoming], title: String?, to pile: UUID?) -> PanelSave? {
+        let target = collection(pile)
+        var result = PanelSave()
+        var last: Block?, stayed = false
+        for item in items {
+            var item = item
+            if case .file(let file) = item, let link = Self.link(inShortcut: file) { item = .web(link) }
+            let link: URL? = switch item {
+            case .web(let url): url
+            case .text(let text): Links.parse(text)
+            default: nil
+            }
+            let known = link.flatMap(savedBlock).map(PanelSave.Before.init)
+            guard let block = save(item) else { continue }
+            if let known {
+                result.known.append(known)
+            } else {
+                result.created.append(block.uid)
+                if let title = title.map(Titles.clean), !title.isEmpty { block.title = title }
+            }
+            stayed = known != nil && target == nil
+            if !stayed { move(block, to: target, undo: nil, announce: false) }
+            last = block
+        }
+        guard let last else { return nil }
+        save()
+        let count = result.created.count + result.known.count
+        let place = target?.name ?? "the Inbox"
+        result.message = count > 1 ? "Saved \(count) to \(place)" : stayed ? "Already in \(whereabouts(of: last))" : "Saved to \(place)"
+        result.title = count > 1 ? "\(last.title) and \(count - 1) more" : last.title
+        flash(result.message)
+        return result
+    }
+
+    /// Removes what the panel just saved. A Block you already had goes back to where it was.
+    func undo(_ saved: PanelSave) {
+        let new = saved.created.filter { block($0) != nil }
+        delete(new, undo: nil)
+        today.saved = max(0, today.saved - new.count)
+        // Backwards, so the same link dropped twice ends at its first state.
+        for before in saved.known.reversed() { block(before.uid).map(before.restore) }
+        save()
+    }
+
+    /// A page opens in the browser. A note or picture opens in Magpie, with its details.
+    func openFromPanel(_ block: Block) {
+        if block.url != nil { open(block); return }
+        front {
+            endSearch()
+            scope = .all
+            show(.gallery)
+            selection = block.uid
+        }
+    }
+
+    /// Set by the main window: how to open it, and Settings, from outside SwiftUI.
+    @ObservationIgnored var openMainWindow: () -> Void = {}
+    @ObservationIgnored var openSettingsWindow: () -> Void = {}
+    @ObservationIgnored private var menuBarIcon: MenuBarIcon?
+
+    /// The feather in the Mac's menu bar (Settings → General).
+    var showsMenuBarIcon: Bool = UserDefaults.standard.object(forKey: "showsMenuBarIcon") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(showsMenuBarIcon, forKey: "showsMenuBarIcon")
+            refreshMenuBarIcon()
+        }
+    }
+
+    private func refreshMenuBarIcon() {
+        // Test runs don't put a second feather beside the Magpie you use.
+        let shown = showsMenuBarIcon && !SelfTest.requested && ProcessInfo.processInfo.environment["APP_SNAPSHOT"] == nil
+        if !shown { menuBarIcon = nil } else if menuBarIcon == nil { menuBarIcon = MenuBarIcon(model: self) }
+    }
+
+    /// Brings Magpie forward with its window, then does the action there.
+    func front(_ action: () -> Void = {}) {
+        openMainWindow()
+        NSApp.activate()
+        action()
     }
 
     // MARK: Helpers

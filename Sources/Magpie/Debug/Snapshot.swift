@@ -1,5 +1,6 @@
 import AppKit
 import IOKit.pwr_mgt
+import MagpieKit
 import SwiftData
 import SwiftUI
 
@@ -9,6 +10,7 @@ import SwiftUI
 /// settings-<tab>-light.png and settings-<tab>-dark.png for every Settings tab, then quits.
 /// APP_SNAPSHOT_PAGES=all,details limits the pages (SnapshotPage). Add "settings" to include Settings.
 /// APP_SNAPSHOT_SIZE=1500x885 sets the window's size in points.
+/// APP_SNAPSHOT_THEME=forest uses another theme (Theme). Without it, always Magpie's own, whatever you chose.
 enum Snapshot {
     static func runIfRequested(model: AppModel, openSettings: OpenSettingsAction) {
         let env = ProcessInfo.processInfo.environment
@@ -29,14 +31,18 @@ enum Snapshot {
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn), "Snapshots" as CFString, &awake)
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            // Set on the store, not the model, so your saved theme stays as it is.
+            ThemeStore.shared.theme = env["APP_SNAPSHOT_THEME"].flatMap(Theme.init) ?? .magpie
+            try? await Task.sleep(for: .seconds(1.5))
             // APP_SNAPSHOT_SIZE=1500x885: the window's size in points, for pictures of a known
             // size (the README's screenshots). Without it the window keeps the size it opened at.
+            // Only once the window is open: earlier, its saved size replaces this one.
             let size = (env["APP_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
-            if size.count == 2, let window = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
+            if size.count == 2, let window = NSApp.windows.first(where: { $0.canBecomeMain && !$0.isSheet }) {
                 window.setContentSize(NSSize(width: size[0], height: size[1]))
                 window.center()
+                try? await Task.sleep(for: .seconds(0.5))
             }
-            try? await Task.sleep(for: .seconds(1.5))
             for mode in ["light", "dark"] {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
                 for page in SnapshotPage.allCases where only?.contains(page.rawValue) ?? true {
@@ -66,6 +72,17 @@ enum Snapshot {
                     } else if page == .quickSave {
                         if let panel = model.quickSavePanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
                         model.quickSavePanel.close()
+                    } else if page == .tabDrag {
+                        // The first pinned tab held over the third, with real mouse events, then put back.
+                        let pinned = model.pinnedCollections
+                        if pinned.count > 2 {
+                            _ = await SelfTest.dragTab(pinned[0].uid, to: pinned[2].uid) { capture(to: "\(dir)/\(page.rawValue)-\(mode).png") }
+                            for (index, pile) in pinned.enumerated() { pile.pinIndex = index }
+                            model.save()
+                        }
+                    } else if page.isMenuBarPanel {
+                        if let panel = model.menuBarPanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
+                        model.menuBarPanel.close()
                     } else if page.hasPopover {
                         // A popover is a window of its own: capture just that window.
                         let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
@@ -86,7 +103,7 @@ enum Snapshot {
                         model.settingsTab = tab
                         try? await Task.sleep(for: .seconds(0.8))
                         // Not a panel: the Dock drop message can still be up from its own page.
-                        let settings = NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet && !($0 is NSPanel) }
+                        let settings = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0 !== main && !$0.isSheet && !($0 is NSPanel) }
                         capture(to: "\(dir)/settings-\(tab.rawValue)-\(mode).png", window: settings)
                     }
                 }
@@ -100,9 +117,9 @@ enum Snapshot {
 
     /// Captures the real window with screencapture, so glass, sidebars, and
     /// materials look exactly as on screen. That needs Screen Recording
-    /// permission for the app that started this one (your terminal, or Claude).
-    /// Without it, falls back to drawing the view hierarchy, which leaves
-    /// sidebars and glass blank.
+    /// permission, which is only checked here, never asked for: running screencapture
+    /// without it shows macOS's permission prompt every time. Instead, it falls back to
+    /// drawing the view hierarchy, which leaves sidebars and glass blank.
     private static func capture(to path: String, window: NSWindow? = nil) {
         // Another app can hide this one while snapshots run (computer use hides
         // apps it does not control). Hidden windows cannot be captured.
@@ -116,7 +133,7 @@ enum Snapshot {
         window.makeKeyAndOrderFront(nil)
         try? FileManager.default.removeItem(atPath: path)
         // The first capture of a run sometimes misses the window. Try three times.
-        for _ in 1...3 {
+        for _ in 1...3 where CGPreflightScreenCaptureAccess() {
             let shot = Process()
             shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             shot.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
@@ -145,10 +162,12 @@ enum SnapshotPage: String, CaseIterable {
     /// Blocks the empty Archive page took out of the Archive, to put back for the next page.
     @MainActor static var unarchived: [(UUID, BlockStatus)] = []
 
-    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser
+    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser, menuBar, menuBarSaved, menuBarDrop, tabDrag
 
     /// Pages that open a popover. Their snapshot is the popover alone.
     var hasPopover: Bool { self == .collections || self == .newBlock || self == .rename || self == .sortMenu }
+
+    var isMenuBarPanel: Bool { self == .menuBar || self == .menuBarSaved || self == .menuBarDrop }
 
     func show(in model: AppModel) {
         model.endSearch()
@@ -236,6 +255,14 @@ enum SnapshotPage: String, CaseIterable {
             model.scope = .all
             model.quickSavePanel.show(QuickSaveDraft(content: .web(URL(string: "https://www.dezeen.com/lisbon-guide")!),
                                                      title: "An architect’s guide to Lisbon", source: "From Safari"))
+        case .menuBar, .menuBarSaved:
+            let page = URL(string: "https://www.inkandswitch.com/essay/local-first")!
+            model.menuBarPanel.show(QuickSaveDraft(content: .web(page), title: "Local-first software", source: "From Safari"))
+            if self == .menuBarSaved { model.menuBarPanel.state.saved = PanelSave(message: "Saved to the Inbox", title: "Local-first software") }
+        case .tabDrag:
+            model.scope = .all
+        case .menuBarDrop:
+            model.menuBarPanel.showPiles()
         case .shopping:
             model.scope = model.collections.first { $0.name == "Shopping" }.map { .collection($0.uid) } ?? .all
         case .tag:

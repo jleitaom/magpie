@@ -24,6 +24,7 @@ struct SettingsView: View {
         Form {
             switch tab {
             case .general: GeneralSettings()
+            case .appearance: AppearanceSettings()
             case .shortcuts: ShortcutSettings()
             }
         }
@@ -35,13 +36,14 @@ struct SettingsView: View {
 
 /// The Settings tabs. Snapshot mode walks through every case.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, shortcuts
+    case general, appearance, shortcuts
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .appearance: "Appearance"
         case .shortcuts: "Shortcuts"
         }
     }
@@ -49,24 +51,51 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .appearance: "paintpalette"
         case .shortcuts: "command"
         }
     }
 }
 
-/// Appearance, new collections, Rediscover and the library (S-053).
+/// Dark, Light or Match my Mac, and the color theme.
+struct AppearanceSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Section {
+            Picker("Look", selection: $model.appearance) {
+                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .tint(Ink.accent)   // the fill, so its white label reads in the dark look too
+        }
+        Section("Theme") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.md), count: 3), spacing: Space.md) {
+                ForEach(Theme.allCases) { theme in
+                    Button(theme.title) { model.theme = theme }
+                        .buttonStyle(KitThemeTileStyle(theme: theme, isSelected: model.theme == theme))
+                }
+            }
+            .padding(.vertical, Space.xs)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Theme")
+            Text("Every theme has a dark and a light look. Switch any time with View → Appearance, or flip dark and light with ⌃⌘T.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The menu bar icon, Rediscover, the library and updates (S-053).
 struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         @Bindable var model = model
-        Section("Appearance") {
-            Picker("Theme", selection: $model.appearance) {
-                ForEach(AppearanceChoice.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            Text("Magpie is designed dark. Switch any time with View → Appearance, or ⌃⌘T.")
+        Section("Menu bar") {
+            Toggle("Show Magpie in the menu bar", isOn: $model.showsMenuBarIcon)
+            Text("Quick Save, your newest Blocks and Lucky Dip from any app, even with the window closed.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         Section("Rediscover") {

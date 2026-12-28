@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 struct MainView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Block.createdAt, order: .reverse) private var blocks: [Block]
     @Query(sort: \BlockCollection.sortIndex) private var collections: [BlockCollection]
@@ -92,6 +93,9 @@ struct MainView: View {
         .collectionDeleteAlert(when: !model.showsCollections)
         .tagPrompts(when: !model.showsCollections)
         .task {
+            // The menu bar icon works with this window closed, so it keeps how to open both.
+            model.openMainWindow = { openWindow(id: "main") }
+            model.openSettingsWindow = { openSettings() }
             model.start()
             SeedData.insertIfRequested(into: model)
             SelfTest.runIfRequested(model: model)
@@ -117,15 +121,34 @@ struct TopBar: View {
     let inboxCount: Int
     var allBlocks: [Block] = []
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Each pinned tab's width, and the drag in progress. Kept here, not in the tabs, because
+    /// `ViewThatFits` builds and drops copies of the bar.
+    @State private var tabWidths: [UUID: CGFloat] = [:]
+    @State private var slide: Slide?
+    @GestureState private var isPressing = false
+
+    /// A pinned tab being dragged along the bar (S-080).
+    private struct Slide {
+        let uid: UUID
+        let order: [UUID]
+        let drag: TabDrag
+        var offset: CGFloat = 0
+        var target: Int
+        var isSettling = false
+    }
+
     /// The right-hand controls' width, mirrored on the left so the pill stays centered.
     private let sideWidth = Metric.barSideWidth
 
     var body: some View {
         @Bindable var model = model
         HStack(spacing: Space.md) {
-            // Empty, as wide as the right-hand controls, so the pill stays centered.
-            Spacer(minLength: 0)
-                .frame(width: sideWidth)
+            // Empty, as wide as the right-hand controls, so the pill stays centered. In a narrow
+            // window it gives way, down to the traffic lights, so more tabs fit and nothing is cut off.
+            Color.clear
+                .frame(minWidth: Metric.trafficLights.x + Metric.trafficLightSpacing * 3, maxWidth: sideWidth)
+                .layoutPriority(1)
             Spacer(minLength: 0)
             Group {
                 if model.isSearching {
@@ -146,11 +169,66 @@ struct TopBar: View {
                     .onDisappear { model.renamingCollection = nil }
                     .kitPopover()
             }
+            .layoutPriority(2)
             Spacer(minLength: 0)
             RightControls().frame(width: sideWidth, alignment: .trailing)
         }
         .padding(.horizontal, Space.lg)
         .frame(height: Metric.barHeight)
+        .background(TitleBarArea())
+        // The window never moves by itself from the bar; `TitleBarArea` moves it. The area starts
+        // below the bar, so it's in force before the pointer gets to a tab, and leaves out the
+        // traffic lights, whose green button tiles the window.
+        .background(alignment: .topTrailing) {
+            WindowHoldArea()
+                .frame(height: Metric.barHeight + Metric.holdMargin)
+                .padding(.leading, Metric.trafficLights.x + Metric.trafficLightSpacing * 3)
+        }
+        // Also when the gesture is cancelled, so a tab never stays lifted.
+        .onChange(of: isPressing) { _, pressing in if !pressing { settle() } }
+    }
+
+    // MARK: Dragging a pinned tab
+
+    private func follow(_ uid: UUID, in order: [UUID], translation: CGFloat) {
+        if slide?.isSettling == true { land() }   // grabbed again before the last one settled
+        if slide == nil {
+            guard let index = order.firstIndex(of: uid),
+                  let drag = TabDrag(widths: order.map { Double(tabWidths[$0] ?? 0) }, gap: Metric.tabGap, moving: index) else { return }
+            slide = Slide(uid: uid, order: order, drag: drag, target: index)
+        }
+        guard var next = slide, next.uid == uid else { return }
+        next.offset = next.drag.travel(for: translation)
+        next.target = next.drag.target(for: translation)
+        slide = next
+    }
+
+    /// Let go: the tab springs into the gap, then the new order is saved.
+    private func settle() {
+        guard let current = slide, !current.isSettling else { return }
+        slide?.isSettling = true
+        guard !reduceMotion else { land(); return }
+        withAnimation(Motion.panel, completionCriteria: .logicallyComplete) {
+            slide?.offset = current.drag.restingOffset(at: current.target)
+        } completion: {
+            if slide?.uid == current.uid, slide?.isSettling == true { land() }
+        }
+    }
+
+    /// The saved order puts every tab where it already looks to be, so nothing moves.
+    private func land() {
+        guard let done = slide else { return }
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            slide = nil
+            _ = model.movePin(done.uid, onto: done.order[done.target])
+        }
+    }
+
+    private func offset(of uid: UUID) -> CGFloat {
+        guard let slide, let index = slide.order.firstIndex(of: uid) else { return 0 }
+        return uid == slide.uid ? slide.offset : slide.drag.shift(of: index, target: slide.target)
     }
 
     private func pill(maxPins: Int) -> some View {
@@ -166,7 +244,12 @@ struct TopBar: View {
         return KitPillBar {
             tab("All", scope: .all)
             tab("Inbox", scope: .inbox, count: inboxCount)
-            ForEach(pinned) { collectionTab($0) }
+            // Between the dividers: the piles you arrange. What's outside them stays put.
+            if !pinned.isEmpty {
+                KitBarDivider()
+                ForEach(pinned) { pinnedTab($0, in: pinned.map(\.uid)) }
+            }
+            KitBarDivider()
             if let extra { collectionTab(extra) }
             if shown == .archive {
                 tab(model.placeName(shown), scope: shown)
@@ -175,7 +258,6 @@ struct TopBar: View {
                 tab("# \(tag.name)", scope: .tag(tag.uid))
                     .contextMenu { TagMenu(tag: tag) }
             }
-            KitBarDivider()
             Button { model.showsCollections.toggle() } label: {
                 HStack(spacing: Metric.inlineGap) {
                     Text(hidden > 0 ? "\(hidden) more" : "Piles")
@@ -187,26 +269,41 @@ struct TopBar: View {
         }
     }
 
+    /// A pinned pile's tab: drag it along the bar to rearrange. All, Inbox and passing tabs stay put.
+    private func pinnedTab(_ target: BlockCollection, in order: [UUID]) -> some View {
+        let uid = target.uid
+        let lifted = slide?.uid == uid
+        return collectionTab(target, isLifted: lifted)
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { tabWidths[uid] = $0 }
+            .background(WindowHoldArea(id: uid))
+            .kitTabSlide(offset(of: uid), isLifted: lifted, reduceMotion: reduceMotion)
+            .pointerStyle(order.count > 1 ? (lifted ? .grabActive : .grabIdle) : nil)
+            .highPriorityGesture(DragGesture(minimumDistance: Metric.tabDragStart, coordinateSpace: .global)
+                .updating($isPressing) { _, pressing, _ in pressing = true }
+                .onChanged { follow(uid, in: order, translation: $0.translation.width) },
+                                 isEnabled: model.renamingCollection != uid)
+    }
+
     @ViewBuilder
-    private func collectionTab(_ target: BlockCollection) -> some View {
+    private func collectionTab(_ target: BlockCollection, isLifted: Bool = false) -> some View {
         if model.renamingCollection == target.uid, !model.showsCollections {
             KitTabField(initial: target.name,
                         onCommit: { model.rename(target, to: $0) },
                         onCancel: { model.renamingCollection = nil })
         } else {
-            tab(target.name, scope: .collection(target.uid))
+            tab(target.name, scope: .collection(target.uid), isLifted: isLifted)
                 .contextMenu { CollectionMenu(target: target) }
         }
     }
 
-    private func tab(_ title: String, scope: Scope, count: Int? = nil) -> some View {
+    private func tab(_ title: String, scope: Scope, count: Int? = nil, isLifted: Bool = false) -> some View {
         Button(title) {
             model.scope = scope
             model.endSearch()
             if model.viewMode != .gallery && model.viewMode != .journal { model.show(.gallery) }
             model.selection = nil
         }
-        .buttonStyle(KitTabStyle(isSelected: shownScope == scope, count: count))
+        .buttonStyle(KitTabStyle(isSelected: shownScope == scope, count: count, isLifted: isLifted))
     }
 
     /// The place the window is working on, which is the tab to highlight: the Inbox while
@@ -428,30 +525,46 @@ private struct EmptyGallery: View {
 /// so it never runs main-actor code on the item provider's background queue.
 enum DropReader {
     static let types: [UTType] = [.fileURL, .url, .image, .plainText]
+    /// What a Block dragged out of the Gallery carries.
+    static let ownBlock = UTType.magpieBlock.identifier
 
     static func read(_ providers: [NSItemProvider], into model: AppModel) {
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.save(.file(url)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.save(url.isFileURL ? .file(url) : .web(url)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable data, _ in
-                    guard let data else { return }
-                    Task { @MainActor in model.save(.image(data, name: nil)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in
-                    guard let text else { return }
-                    Task { @MainActor in model.save(.text(text)) }
-                }
+        for provider in providers { load(provider) { if let item = $0 { model.save(item) } } }
+    }
+
+    /// Reads them all, then hands them over together, in the order they were dropped.
+    static func read(_ providers: [NSItemProvider], then done: @escaping @MainActor ([Incoming]) -> Void) {
+        let batch = Batch(waiting: providers.count)
+        for (index, provider) in providers.enumerated() {
+            load(provider) { item in
+                batch.items[index] = item
+                batch.waiting -= 1
+                if batch.waiting == 0 { done(batch.items.sorted { $0.key < $1.key }.map(\.value)) }
             }
+        }
+    }
+
+    private final class Batch {
+        var waiting: Int
+        var items: [Int: Incoming] = [:]
+        init(waiting: Int) { self.waiting = waiting }
+    }
+
+    /// Calls back once, with nil when there's nothing Magpie can save.
+    private static func load(_ provider: NSItemProvider, done: @escaping @MainActor (Incoming?) -> Void) {
+        let deliver: @Sendable (Incoming?) -> Void = { item in Task { @MainActor in done(item) } }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in deliver(url.map { .file($0) }) }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in deliver(url.map { $0.isFileURL ? .file($0) : .web($0) }) }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable data, _ in
+                deliver(data.map { .image($0, name: nil) })
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in deliver(text.map { .text($0) }) }
+        } else {
+            deliver(nil)
         }
     }
 }

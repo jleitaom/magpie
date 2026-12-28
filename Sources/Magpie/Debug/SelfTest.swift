@@ -123,6 +123,31 @@ enum SelfTest {
                 if let six { check("a pile that isn't pinned doesn't move", !model.movePin(six.uid, onto: bar[0].uid) && !model.canStepPin(six, left: true)) }
                 model.stepPin(bar[4], left: false)
                 check("Move Right in Top Bar swaps it with its neighbour", names() == ["Two", "Five", "Three", "One", "Four"], names().joined(separator: " "))
+                // A real drag on the tabs, with mouse events: the window must hold still.
+                for (index, item) in bar.enumerated() { item.pinIndex = index }
+                model.save()
+                try? await Task.sleep(for: .milliseconds(400))
+                let shown = bar.filter { WindowHoldArea.frame(of: $0.uid) != nil }
+                if shown.count > 1, let first = shown.first, let last = shown.last {
+                    let expected = Pins.dropped(first.uid, onto: last.uid, in: bar.map(\.uid))
+                    let scope = model.scope
+                    let held = await dragTab(first.uid, to: last.uid)
+                    check("dragging a tab past the others moves its pile", model.pinnedCollections.map(\.uid) == expected, names().joined(separator: " "))
+                    check("…without moving the window or opening the pile", held && model.scope == scope)
+                    _ = await dragTab(first.uid, to: shown[0].uid, first: true)
+                    check("dragging it back restores the order", names() == bar.map(\.name), names().joined(separator: " "))
+                    _ = await dragTab(first.uid, to: first.uid)
+                    check("a plain click on a tab still opens its pile", model.scope == .collection(first.uid))
+                    if let tab = WindowHoldArea.frame(of: first.uid) {
+                        let bar = tab.frame.midY, holds = { (x: CGFloat, y: CGFloat) in WindowHoldArea.holds(tab.window, pointer: NSPoint(x: x, y: y)) }
+                        check("the window holds still under the tabs and the rest of the bar", holds(tab.frame.midX, bar) && holds(tab.window.frame.width - 4, bar))
+                        check("…but not at the traffic lights or over the cards, so it can be tiled",
+                              !holds(Metric.trafficLights.x, bar) && !holds(tab.frame.midX, tab.window.frame.height / 2))
+                    }
+                    model.scope = scope
+                } else {
+                    check("the top bar shows tabs to drag", false, "\(shown.count) shown")
+                }
                 // Back to the order the later checks expect.
                 for (index, item) in bar.enumerated() { item.pinIndex = index }
                 model.save()
@@ -230,6 +255,95 @@ enum SelfTest {
             model.toggleAppearance()
             check("from Match my Mac it picks a fixed look", model.appearance != .system)
             model.appearance = theme
+
+            // Themes: the choice is saved, and the colors follow at once. Put back afterwards too.
+            let colors = model.theme
+            model.theme = .magpie
+            let teal = Ink.accentText
+            model.theme = .plum
+            check("choosing a theme changes the colors at once", Ink.accentText != teal && Ink.accentText == InkSet.of(.plum).accentText)
+            check("the theme is remembered", UserDefaults.standard.string(forKey: "theme") == "plum")
+            model.theme = colors
+
+            // Double-clicking the top bar fits the window to the screen, and again puts it back.
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let visible = window.screen?.visibleFrame {
+                // From a normal size, whatever size the window opened at: that could already be the whole screen.
+                let opened = window.frame
+                let size = Metric.windowDefault
+                window.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height),
+                                display: true)
+                try? await Task.sleep(for: .milliseconds(600))
+                let start = window.frame
+                check("the window starts at a normal size", !WindowFit.isFitted(start, in: visible), "\(start)")
+                doubleClickTopBar(window)
+                try? await Task.sleep(for: .seconds(1))   // Stage Manager may narrow it a moment later
+                check("double-clicking the top bar fills the screen", WindowFit.isFitted(window.frame, in: visible), "\(window.frame) in \(visible)")
+                doubleClickTopBar(window)
+                try? await Task.sleep(for: .milliseconds(600))
+                check("double-clicking again puts the window back", window.frame == start, "\(window.frame), was \(start)")
+                if let menu = NSApp.mainMenu?.items.first(where: { $0.title == "Window" })?.submenu {
+                    let fit = menu.indexOfItem(withTitle: "Fit to Screen")
+                    if fit >= 0 { menu.performActionForItem(at: fit) }
+                    try? await Task.sleep(for: .seconds(1))
+                    check("Window → Fit to Screen does the same", fit >= 0 && WindowFit.isFitted(window.frame, in: visible),
+                          "\(window.frame) in \(visible), was \(start)")
+                }
+                window.setFrame(opened, display: true)
+            } else {
+                check("there is a window to double-click", false)
+            }
+
+            // The menu bar icon and its panel.
+            var icon: MenuBarIcon? = MenuBarIcon(model: model)
+            try? await Task.sleep(for: .milliseconds(300))
+            check("the feather gets a place in the menu bar", icon?.isInMenuBar == true)
+            check("the feather takes drops", icon?.acceptsDrops == true)
+            icon = nil
+            check("right-clicking the feather has Settings and Quit",
+                  MenuBarIcon.menu(for: model).items.map(\.title) == ["Settings…", "", "Quit Magpie"])
+            let feather = model.menuBarPanel
+            let savedBefore = blocks().count
+            feather.show(QuickSaveDraft(content: .web(URL(string: "https://example.com/from-the-bar")!), title: "From the bar", source: "From Safari"))
+            check("the panel opens", feather.isVisible)
+            feather.save()
+            check("Save in the panel saves to the Inbox and says so",
+                  blocks().contains { $0.title == "From the bar" && $0.status == .inbox } && feather.state.saved?.message == "Saved to the Inbox",
+                  feather.state.saved?.message ?? "nothing saved")
+            feather.undo()
+            check("Undo in the panel removes it again", blocks().count == savedBefore && feather.state.saved == nil)
+            if let pile = model.createCollection(named: "Bar test", pin: false) {
+                let board = NSPasteboard(name: .init("magpie-selftest-bar"))
+                board.clearContents()
+                board.writeObjects([URL(string: "https://example.com/dropped")! as NSURL])
+                feather.showPiles()
+                feather.drop(AppModel.read(board), into: pile.uid)
+                let dropped = blocks().first { $0.urlString == "https://example.com/dropped" }
+                check("dropping a link on a pile saves it there", dropped?.collection?.uid == pile.uid && dropped?.status == .kept)
+                // The same link again, onto the feather: it stays in its pile, and Undo leaves it there.
+                let savedAt = dropped?.createdAt
+                feather.drop(AppModel.read(board), into: nil)
+                check("a link you already have stays in its pile", dropped?.collection?.uid == pile.uid && feather.state.saved?.message == "Already in Bar test",
+                      feather.state.saved?.message ?? "nothing saved")
+                feather.undo()
+                check("Undo never removes a Block you already had",
+                      dropped?.isGone == false && dropped?.collection?.uid == pile.uid && dropped?.createdAt == savedAt)
+                board.clearContents()
+                board.setString("hunter2", forType: .string)
+                board.setString("", forType: .init("org.nspasteboard.ConcealedType"))
+                check("a copied password is never offered", QuickSaveSource.clipboard(board).content == .nothing)
+                board.releaseGlobally()
+                if let dropped { model.delete([dropped.uid], undo: nil) }
+                context.delete(pile)
+                model.save()
+            }
+            feather.close()
+            check("the panel closes", !feather.isVisible)
+            if let newest = blocks().filter({ $0.status != .archived }).max(by: { $0.createdAt < $1.createdAt }) {
+                model.selection = nil
+                model.openFromPanel(newest)
+                check("choosing a Block there opens it", newest.url == nil ? model.selection == newest.uid : model.lastOpenedURL == newest.url)
+                model.selection = nil
+            }
 
             // Scopes.
             let all = blocks()
@@ -894,6 +1008,42 @@ enum SelfTest {
         }
         let widthOK = abs(fitted.width - column) < 1
         return (widthOK, !red, "card \(Int(fitted.width))×\(Int(fitted.height)), rendered \(rendered.width)×\(rendered.height)")
+    }
+
+    /// A real double-click event on the bar's empty left part, just right of the traffic lights.
+    private static func doubleClickTopBar(_ window: NSWindow) {
+        let point = NSPoint(x: Metric.trafficLights.x + Metric.trafficLightSpacing * 4, y: window.frame.height - Metric.barHeight / 2)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 2, pressure: 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+            if let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .now + 1, inMode: .default, dequeue: true) { NSApp.sendEvent(next) }
+        }
+    }
+
+    /// Presses the tab, slides it over `target` in steps, and lets go. The same tab: a click.
+    /// `first`: to the left end. `capture` runs mid-drag. True when the window stayed where it was.
+    static func dragTab(_ uid: UUID, to target: UUID, first: Bool = false, capture: (() -> Void)? = nil) async -> Bool {
+        guard let from = WindowHoldArea.frame(of: uid), let to = WindowHoldArea.frame(of: target) else { return false }
+        let window = from.window, start = window.frame
+        let y = from.frame.midY, x = from.frame.midX
+        let end = first ? x - window.frame.width / 2 : target == uid ? x : to.frame.maxX
+        func send(_ type: NSEvent.EventType, _ x: CGFloat) async {
+            guard let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                 pressure: type == .leftMouseUp ? 0 : 1) else { return }
+            NSApp.postEvent(event, atStart: false)
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        await send(.leftMouseDown, x)
+        if end != x { for step in 1...8 { await send(.leftMouseDragged, x + (end - x) * CGFloat(step) / 8) } }
+        if let capture {
+            try? await Task.sleep(for: .milliseconds(600))
+            capture()
+        }
+        await send(.leftMouseUp, end)
+        try? await Task.sleep(for: .seconds(1))   // the spring, then the save
+        return window.frame == start
     }
 
     private static func check(_ name: String, _ ok: Bool, _ detail: String = "") {

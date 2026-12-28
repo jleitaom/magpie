@@ -41,7 +41,7 @@ extension View {
 /// so the whole set changes in one place (notes/design/KIT.md "Icons").
 enum KitIcon: String, CaseIterable {
     case add, search, sort, gallery, journal, sortInbox, luckyDip, close, pin, chevronDown, check
-    case rediscover, archive
+    case rediscover, archive, screenshot, note, link
 
     var symbol: String {
         switch self {
@@ -58,6 +58,9 @@ enum KitIcon: String, CaseIterable {
         case .check: "checkmark"
         case .rediscover: "clock.arrow.circlepath"
         case .archive: "archivebox"
+        case .screenshot: "camera.viewfinder"
+        case .note: "square.and.pencil"
+        case .link: "link"
         }
     }
 

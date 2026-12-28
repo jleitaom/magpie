@@ -7,7 +7,7 @@ struct KitPillBar<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        HStack(spacing: 2) { content }
+        HStack(spacing: Metric.tabGap) { content }
             .padding(Metric.pillInset)
             .background(Capsule().fill(Ink.surface))
             .overlay(Capsule().strokeBorder(Ink.hairline))
@@ -15,10 +15,11 @@ struct KitPillBar<Content: View>: View {
     }
 }
 
-/// A thin divider between groups inside a pill bar.
+/// A divider between groups inside a pill bar. Clearly visible: it's what says which tabs can
+/// be dragged.
 struct KitBarDivider: View {
     var body: some View {
-        Capsule().fill(Ink.hairline).frame(width: 1, height: Metric.dividerHeight).padding(.horizontal, Space.xs)
+        Capsule().fill(Ink.tertiary.opacity(0.6)).frame(width: 1, height: Metric.dividerHeight).padding(.horizontal, Space.sm)
     }
 }
 
@@ -27,15 +28,18 @@ struct KitBarDivider: View {
 struct KitTabStyle: ButtonStyle {
     var isSelected = false
     var count: Int?
+    /// Being dragged along the bar: solid, with a shadow, over the tabs it passes.
+    var isLifted = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Part(configuration: configuration, isSelected: isSelected, count: count)
+        Part(configuration: configuration, isSelected: isSelected, count: count, isLifted: isLifted)
     }
 
     private struct Part: View {
         let configuration: Configuration
         let isSelected: Bool
         let count: Int?
+        let isLifted: Bool
         @Environment(\.forcedPartState) private var forced
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
@@ -52,10 +56,11 @@ struct KitTabStyle: ButtonStyle {
                 }
             }
             .fixedSize()
-            .foregroundStyle(on ? Ink.onChosen : state == .rest || state == .disabled ? Ink.secondary : Ink.text)
+            .foregroundStyle(on ? Ink.onChosen : !isLifted && (state == .rest || state == .disabled) ? Ink.secondary : Ink.text)
             .padding(.horizontal, Metric.tabPadding)
             .frame(height: Metric.control)
-            .background(Capsule().fill(on ? Ink.chosen : state.isActive ? Ink.hover : .clear))
+            .background(Capsule().fill(on ? Ink.chosen : isLifted ? Ink.control : state.isActive ? Ink.hover : .clear)
+                .shadow(color: isLifted ? Ink.shadow : .clear, radius: Metric.barShadowRadius / 2, y: Metric.barShadowY / 2))
             .kitFocusRing(Capsule(), state: state)
             .opacity(state == .disabled ? 0.4 : 1)
             .contentShape(Capsule())
@@ -153,7 +158,8 @@ struct KitSearchField: View {
         }
         .padding(.leading, Space.lg)
         .padding(.trailing, Metric.pillInset)
-        .frame(width: Metric.searchWidth, height: Metric.control + Metric.pillInset * 2)
+        .frame(maxWidth: Metric.searchWidth)   // narrower in a small window
+        .frame(height: Metric.control + Metric.pillInset * 2)
         .background(Capsule().fill(Ink.surface))
         .overlay(Capsule().strokeBorder(focused ? Ink.accentText : Ink.hairline, lineWidth: focused ? 1.5 : 1))
         .shadow(color: Ink.shadow, radius: Metric.barShadowRadius, y: Metric.barShadowY)
