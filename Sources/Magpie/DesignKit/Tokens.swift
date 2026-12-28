@@ -201,6 +201,9 @@ enum Metric {
     static let themeTileBar: CGFloat = 8
     static let themeTileCard: CGFloat = 28
     /// The feather in the Mac's menu bar.
+    static let menuBarPanelWidth: CGFloat = 320
+    /// A Block's small picture in the menu bar panel.
+    static let blockMark: CGFloat = 40
     static let menuBarIcon = CGSize(width: 18, height: 18)
     /// Traffic lights: center of the close button, and the distance between buttons.
     static let trafficLights = CGPoint(x: 28, y: 28)

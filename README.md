@@ -41,7 +41,7 @@ and then nudges you to read, watch and use what you saved.
 - **Rediscover.** Five old saves a day to keep or archive
 - **Search everything,** including the text inside your images
 - **Import your bookmarks** from Safari, Chrome or Firefox, with folders becoming piles
-- **Menu bar.** Save something or reach your newest Blocks from the feather in the menu bar, even with the window closed
+- **Menu bar.** Click the feather to save the page you’re on or reach your newest Blocks, or drag something onto it and choose a pile, even with the window closed
 - **Six themes,** each with a dark and a light look. Dark by default, with Light or Match my Mac. Every action has a keyboard shortcut
 - Local and private. Everything stays on your Mac, with no account and no server
 - **Update checks** through GitHub, with your permission and a switch to turn them off

@@ -433,30 +433,46 @@ private struct EmptyGallery: View {
 /// so it never runs main-actor code on the item provider's background queue.
 enum DropReader {
     static let types: [UTType] = [.fileURL, .url, .image, .plainText]
+    /// What a Block dragged out of the Gallery carries.
+    static let ownBlock = UTType.magpieBlock.identifier
 
     static func read(_ providers: [NSItemProvider], into model: AppModel) {
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.save(.file(url)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
-                    guard let url else { return }
-                    Task { @MainActor in model.save(url.isFileURL ? .file(url) : .web(url)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable data, _ in
-                    guard let data else { return }
-                    Task { @MainActor in model.save(.image(data, name: nil)) }
-                }
-            } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-                _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in
-                    guard let text else { return }
-                    Task { @MainActor in model.save(.text(text)) }
-                }
+        for provider in providers { load(provider) { if let item = $0 { model.save(item) } } }
+    }
+
+    /// Reads them all, then hands them over together, in the order they were dropped.
+    static func read(_ providers: [NSItemProvider], then done: @escaping @MainActor ([Incoming]) -> Void) {
+        let batch = Batch(waiting: providers.count)
+        for (index, provider) in providers.enumerated() {
+            load(provider) { item in
+                batch.items[index] = item
+                batch.waiting -= 1
+                if batch.waiting == 0 { done(batch.items.sorted { $0.key < $1.key }.map(\.value)) }
             }
+        }
+    }
+
+    private final class Batch {
+        var waiting: Int
+        var items: [Int: Incoming] = [:]
+        init(waiting: Int) { self.waiting = waiting }
+    }
+
+    /// Calls back once, with nil when there's nothing Magpie can save.
+    private static func load(_ provider: NSItemProvider, done: @escaping @MainActor (Incoming?) -> Void) {
+        let deliver: @Sendable (Incoming?) -> Void = { item in Task { @MainActor in done(item) } }
+        if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in deliver(url.map { .file($0) }) }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in deliver(url.map { $0.isFileURL ? .file($0) : .web($0) }) }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { @Sendable data, _ in
+                deliver(data.map { .image($0, name: nil) })
+            }
+        } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+            _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in deliver(text.map { .text($0) }) }
+        } else {
+            deliver(nil)
         }
     }
 }

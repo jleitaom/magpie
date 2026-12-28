@@ -40,7 +40,8 @@ Thanks for helping out!
   - `Collections/`: the "N more" panel to find, pin and create piles (`CollectionsPopover.swift`).
     The app says **Pile**; the code says `BlockCollection` and `collection` (the stored model
     and the export format keep their names, so no library needs a migration)
-  - `MenuBar/`: the feather in the Mac's menu bar and its menu (`MenuBarIcon.swift`)
+  - `MenuBar/`: the feather in the Mac's menu bar (`MenuBarIcon.swift`), its panel
+    (`MenuBarPanel.swift`) and what the panel shows (`MenuBarPanelView.swift`)
   - `Settings/`: the Settings window (⌘,), with General, Appearance and Shortcuts tabs (`SettingsView.swift`)
   - `DesignKit/`: Magpie's own look. Tokens, type, icons, parts (buttons, cards, controls, the
     top bar) and the window chrome

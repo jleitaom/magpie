@@ -15,6 +15,16 @@ struct QuickSaveDraft: Equatable {
     var title: String
     /// "From Safari", "From the clipboard", or why Safari couldn't be read.
     var source: String
+
+    /// The same thing as something to save, or nil when there's nothing.
+    var incoming: Incoming? {
+        switch content {
+        case .web(let url): url.isFileURL ? .file(url) : .web(url)
+        case .text(let text): .text(text)
+        case .image(let data): .image(data, name: nil)
+        case .nothing: nil
+        }
+    }
 }
 
 /// Reads the front browser tab, or the clipboard (S-030, #5).
@@ -65,7 +75,13 @@ enum QuickSaveSource {
         return clipboard(pasteboard)
     }
 
+    static let emptyClipboard = "The clipboard is empty."
+
     static func clipboard(_ pasteboard: NSPasteboard = .general) -> QuickSaveDraft {
+        // Password managers mark what they copy as private: never show or save it.
+        if pasteboard.availableType(from: [.init("org.nspasteboard.ConcealedType")]) != nil {
+            return QuickSaveDraft(content: .nothing, title: "", source: "The clipboard holds something private, like a password.")
+        }
         switch AppModel.read(pasteboard).first {
         case .web(let url)?:
             return QuickSaveDraft(content: .web(url), title: Links.placeName(url) ?? Links.siteName(url), source: "From the clipboard")
@@ -79,7 +95,7 @@ enum QuickSaveSource {
             }
             return QuickSaveDraft(content: .text(text), title: Titles.firstLine(text), source: "From the clipboard")
         case nil:
-            return QuickSaveDraft(content: .nothing, title: "", source: "The clipboard is empty.")
+            return QuickSaveDraft(content: .nothing, title: "", source: emptyClipboard)
         }
     }
 

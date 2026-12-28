@@ -70,6 +70,9 @@ enum Snapshot {
                     } else if page == .quickSave {
                         if let panel = model.quickSavePanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
                         model.quickSavePanel.close()
+                    } else if page.isMenuBarPanel {
+                        if let panel = model.menuBarPanel.window { capture(to: "\(dir)/\(page.rawValue)-\(mode).png", window: panel) }
+                        model.menuBarPanel.close()
                     } else if page.hasPopover {
                         // A popover is a window of its own: capture just that window.
                         let popover = NSApp.windows.first { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }
@@ -149,10 +152,12 @@ enum SnapshotPage: String, CaseIterable {
     /// Blocks the empty Archive page took out of the Archive, to put back for the next page.
     @MainActor static var unarchived: [(UUID, BlockStatus)] = []
 
-    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser
+    case all, inbox, collection, details, detailsNote, detailsPlace, empty, collections, newBlock, rename, renameTab, sortInbox, inboxZero, luckyDip, luckyDipPick, luckyDipStarted, tag, journal, sortMenu, rediscover, archive, search, shopping, quickSave, importSheet, dropHUD, sortRename, afterDelete, firstLaunch, emptyArchive, pictureChooser, menuBar, menuBarSaved, menuBarDrop
 
     /// Pages that open a popover. Their snapshot is the popover alone.
     var hasPopover: Bool { self == .collections || self == .newBlock || self == .rename || self == .sortMenu }
+
+    var isMenuBarPanel: Bool { self == .menuBar || self == .menuBarSaved || self == .menuBarDrop }
 
     func show(in model: AppModel) {
         model.endSearch()
@@ -240,6 +245,12 @@ enum SnapshotPage: String, CaseIterable {
             model.scope = .all
             model.quickSavePanel.show(QuickSaveDraft(content: .web(URL(string: "https://www.dezeen.com/lisbon-guide")!),
                                                      title: "An architect’s guide to Lisbon", source: "From Safari"))
+        case .menuBar, .menuBarSaved:
+            let page = URL(string: "https://www.inkandswitch.com/essay/local-first")!
+            model.menuBarPanel.show(QuickSaveDraft(content: .web(page), title: "Local-first software", source: "From Safari"))
+            if self == .menuBarSaved { model.menuBarPanel.state.saved = PanelSave(message: "Saved to the Inbox", title: "Local-first software") }
+        case .menuBarDrop:
+            model.menuBarPanel.showPiles()
         case .shopping:
             model.scope = model.collections.first { $0.name == "Shopping" }.map { .collection($0.uid) } ?? .all
         case .tag:
