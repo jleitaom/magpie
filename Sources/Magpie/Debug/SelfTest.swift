@@ -266,7 +266,7 @@ enum SelfTest {
             model.theme = colors
 
             // Double-clicking the top bar fits the window to the screen, and again puts it back.
-            if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let visible = window.screen?.visibleFrame {
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), let visible = window.screen.map({ WindowFitter.area(for: window, on: $0.visibleFrame) }) {
                 // From a normal size, whatever size the window opened at: that could already be the whole screen.
                 let opened = window.frame
                 let size = Metric.windowDefault
@@ -288,6 +288,17 @@ enum SelfTest {
                     check("Window → Fit to Screen does the same", fit >= 0 && WindowFit.isFitted(window.frame, in: visible),
                           "\(window.frame) in \(visible), was \(start)")
                 }
+                // A screen narrower than the window can be (a small MacBook with the largest text).
+                window.setFrame(start, display: true)
+                try? await Task.sleep(for: .milliseconds(300))
+                let small = NSRect(x: visible.minX, y: visible.maxY - 680, width: 1024, height: 680)
+                WindowFitter.toggle(window, on: small)
+                try? await Task.sleep(for: .seconds(1))
+                let fitted = window.frame
+                WindowFitter.toggle(window, on: small)
+                try? await Task.sleep(for: .milliseconds(600))
+                check("on a small screen the window fits as well as it can, and goes back",
+                      fitted.minX == small.minX && fitted.width < start.width && window.frame != fitted, "\(fitted), then \(window.frame), was \(start)")
                 window.setFrame(opened, display: true)
             } else {
                 check("there is a window to double-click", false)

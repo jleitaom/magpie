@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- **Double-clicking the top bar works on small screens.** On a screen narrower than Magpie's smallest window (1040 points), the second double-click didn't put the window back
+
 ## [1.4.0] - 2026-12-28
 
 ### Added

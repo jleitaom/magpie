@@ -12,6 +12,13 @@ public enum WindowFit {
         return CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2, width: size.width, height: size.height)
     }
 
+    /// What a window that can't be smaller than `minimum` fills on this screen: all of it, or a
+    /// little more when the screen is smaller than that, from its top left corner.
+    public static func area(visible: CGRect, minimum: CGSize) -> CGRect {
+        let width = max(visible.width, minimum.width), height = max(visible.height, minimum.height)
+        return CGRect(x: visible.minX, y: visible.maxY - height, width: width, height: height)
+    }
+
     /// The most Stage Manager keeps for its strip of windows, at one side of the screen.
     static let strip: CGFloat = 240
 

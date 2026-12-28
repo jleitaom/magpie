@@ -61,8 +61,17 @@ enum WindowFitter {
     /// The window with the top bar, for the menu command.
     fileprivate(set) static weak var main: NSWindow?
 
-    static func toggle(_ window: NSWindow) {
-        guard !window.styleMask.contains(.fullScreen), let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return }
+    /// What the window fills when it's fitted (`WindowFit.area`).
+    static func area(for window: NSWindow, on screen: NSRect) -> NSRect {
+        let content = window.frameRect(forContentRect: NSRect(origin: .zero, size: window.contentMinSize)).size
+        return WindowFit.area(visible: screen, minimum: NSSize(width: max(window.minSize.width, content.width),
+                                                               height: max(window.minSize.height, content.height)))
+    }
+
+    /// `screen` is only for the self-test, to try a small one.
+    static func toggle(_ window: NSWindow, on screen: NSRect? = nil) {
+        guard !window.styleMask.contains(.fullScreen),
+              let visible = (screen ?? (window.screen ?? NSScreen.main)?.visibleFrame).map({ area(for: window, on: $0) }) else { return }
         let next = WindowFit.next(current: window.frame, visible: visible, previous: previous.object(forKey: window)?.rectValue,
                                   fallback: Metric.windowDefault)
         if WindowFit.isFitted(next, in: visible) { previous.setObject(NSValue(rect: window.frame), forKey: window) }
