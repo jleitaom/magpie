@@ -158,7 +158,8 @@ struct KitSearchField: View {
         }
         .padding(.leading, Space.lg)
         .padding(.trailing, Metric.pillInset)
-        .frame(width: Metric.searchWidth, height: Metric.control + Metric.pillInset * 2)
+        .frame(maxWidth: Metric.searchWidth)   // narrower in a small window
+        .frame(height: Metric.control + Metric.pillInset * 2)
         .background(Capsule().fill(Ink.surface))
         .overlay(Capsule().strokeBorder(focused ? Ink.accentText : Ink.hairline, lineWidth: focused ? 1.5 : 1))
         .shadow(color: Ink.shadow, radius: Metric.barShadowRadius, y: Metric.barShadowY)

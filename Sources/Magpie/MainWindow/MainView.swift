@@ -144,9 +144,11 @@ struct TopBar: View {
     var body: some View {
         @Bindable var model = model
         HStack(spacing: Space.md) {
-            // Empty, as wide as the right-hand controls, so the pill stays centered.
-            Spacer(minLength: 0)
-                .frame(width: sideWidth)
+            // Empty, as wide as the right-hand controls, so the pill stays centered. In a narrow
+            // window it gives way, down to the traffic lights, so more tabs fit and nothing is cut off.
+            Color.clear
+                .frame(minWidth: Metric.trafficLights.x + Metric.trafficLightSpacing * 3, maxWidth: sideWidth)
+                .layoutPriority(1)
             Spacer(minLength: 0)
             Group {
                 if model.isSearching {
@@ -167,6 +169,7 @@ struct TopBar: View {
                     .onDisappear { model.renamingCollection = nil }
                     .kitPopover()
             }
+            .layoutPriority(2)
             Spacer(minLength: 0)
             RightControls().frame(width: sideWidth, alignment: .trailing)
         }
