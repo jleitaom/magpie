@@ -31,16 +31,18 @@ enum Snapshot {
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn), "Snapshots" as CFString, &awake)
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-            // APP_SNAPSHOT_SIZE=1500x885: the window's size in points, for pictures of a known
-            // size (the README's screenshots). Without it the window keeps the size it opened at.
-            let size = (env["APP_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
-            if size.count == 2, let window = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) {
-                window.setContentSize(NSSize(width: size[0], height: size[1]))
-                window.center()
-            }
             // Set on the store, not the model, so your saved theme stays as it is.
             ThemeStore.shared.theme = env["APP_SNAPSHOT_THEME"].flatMap(Theme.init) ?? .magpie
             try? await Task.sleep(for: .seconds(1.5))
+            // APP_SNAPSHOT_SIZE=1500x885: the window's size in points, for pictures of a known
+            // size (the README's screenshots). Without it the window keeps the size it opened at.
+            // Only once the window is open: earlier, its saved size replaces this one.
+            let size = (env["APP_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+            if size.count == 2, let window = NSApp.windows.first(where: { $0.canBecomeMain && !$0.isSheet }) {
+                window.setContentSize(NSSize(width: size[0], height: size[1]))
+                window.center()
+                try? await Task.sleep(for: .seconds(0.5))
+            }
             for mode in ["light", "dark"] {
                 NSApp.appearance = NSAppearance(named: mode == "light" ? .aqua : .darkAqua)
                 for page in SnapshotPage.allCases where only?.contains(page.rawValue) ?? true {
@@ -101,7 +103,7 @@ enum Snapshot {
                         model.settingsTab = tab
                         try? await Task.sleep(for: .seconds(0.8))
                         // Not a panel: the Dock drop message can still be up from its own page.
-                        let settings = NSApp.windows.first { $0.isVisible && $0 !== main && !$0.isSheet && !($0 is NSPanel) }
+                        let settings = NSApp.windows.first { $0.isVisible && $0.canBecomeMain && $0 !== main && !$0.isSheet && !($0 is NSPanel) }
                         capture(to: "\(dir)/settings-\(tab.rawValue)-\(mode).png", window: settings)
                     }
                 }
@@ -115,9 +117,9 @@ enum Snapshot {
 
     /// Captures the real window with screencapture, so glass, sidebars, and
     /// materials look exactly as on screen. That needs Screen Recording
-    /// permission for the app that started this one (your terminal, or Claude).
-    /// Without it, falls back to drawing the view hierarchy, which leaves
-    /// sidebars and glass blank.
+    /// permission, which is only checked here, never asked for: running screencapture
+    /// without it shows macOS's permission prompt every time. Instead, it falls back to
+    /// drawing the view hierarchy, which leaves sidebars and glass blank.
     private static func capture(to path: String, window: NSWindow? = nil) {
         // Another app can hide this one while snapshots run (computer use hides
         // apps it does not control). Hidden windows cannot be captured.
@@ -131,7 +133,7 @@ enum Snapshot {
         window.makeKeyAndOrderFront(nil)
         try? FileManager.default.removeItem(atPath: path)
         // The first capture of a run sometimes misses the window. Try three times.
-        for _ in 1...3 {
+        for _ in 1...3 where CGPreflightScreenCaptureAccess() {
             let shot = Process()
             shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             shot.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
