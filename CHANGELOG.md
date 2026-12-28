@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-28
+
 ### Added
 
 - **Double-click the top bar to fit the screen.** Double-click an empty part of the top bar and the window fills the screen, leaving the menu bar and Dock in view. Double-click again to put it back. Also in **Window → Fit to Screen** (⌃⌘M)
@@ -16,6 +18,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 ### Changed
 
 - **Appearance has its own tab in Settings**, with the themes under Dark, Light and Match my Mac
+
+### Fixed
+
+- **The + button stays in view in a small window.** With a tag open, or while searching, it was pushed off the right edge. The top bar now makes room, and shows more of your pinned piles at that size
 
 ## [1.3.0] - 2026-11-13
 
