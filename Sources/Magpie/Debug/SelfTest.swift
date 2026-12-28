@@ -291,7 +291,9 @@ enum SelfTest {
                 // A screen narrower than the window can be (a small MacBook with the largest text).
                 window.setFrame(start, display: true)
                 try? await Task.sleep(for: .milliseconds(300))
-                let small = NSRect(x: visible.minX, y: visible.maxY - 680, width: 1024, height: 680)
+                // Never taller than the real screen: macOS would trim the window, and it wouldn't count as fitted.
+                let height = min(680, visible.height)
+                let small = NSRect(x: visible.minX, y: visible.maxY - height, width: 1024, height: height)
                 WindowFitter.toggle(window, on: small)
                 try? await Task.sleep(for: .seconds(1))
                 let fitted = window.frame
