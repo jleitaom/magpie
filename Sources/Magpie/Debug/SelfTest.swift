@@ -311,10 +311,35 @@ enum SelfTest {
             try? await Task.sleep(for: .milliseconds(300))
             check("the feather gets a place in the menu bar", icon?.isInMenuBar == true)
             check("the feather takes drops", icon?.acceptsDrops == true)
+            // Closing it. Opened under the real feather, with a draft, so no browser is asked.
+            let feather = model.menuBarPanel
+            let page = QuickSaveDraft(content: .web(URL(string: "https://example.com/bar")!), title: "Bar", source: "From Safari")
+            feather.show(page, under: icon?.button)
+            let height = feather.window?.frame.height ?? 0
+            try? await Task.sleep(for: .milliseconds(300))
+            check("the panel opens at its size, without a jump", feather.window.map { abs($0.frame.height - height) < 1 } == true,
+                  "\(height), then \(feather.window?.frame.height ?? 0)")
+            feather.show(page, under: icon?.button)
+            if let window = feather.window, let escape = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.sendEvent(escape) }
+            check("Escape closes the panel", !feather.isVisible)
+            feather.show(page, under: icon?.button)
+            if let frame = icon?.button?.window?.frame { feather.pressed(at: NSPoint(x: frame.midX, y: frame.midY)) }
+            check("a press on the feather is left to the feather", feather.isVisible)
+            feather.toggle(under: icon?.button)
+            check("…which closes the panel", !feather.isVisible)
+            feather.show(page, under: icon?.button)
+            feather.pressed(at: NSPoint(x: -9999, y: -9999))
+            check("a press elsewhere closes it", !feather.isVisible)
+            feather.toggle(under: icon?.button)
+            check("…and the same press can't open it again", !feather.isVisible)
+            feather.show(page, under: icon?.button)
+            NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
+            check("changing Space closes it", !feather.isVisible)
             icon = nil
             check("right-clicking the feather has Settings and Quit",
                   MenuBarIcon.menu(for: model).items.map(\.title) == ["Settings…", "", "Quit Magpie"])
-            let feather = model.menuBarPanel
             let savedBefore = blocks().count
             feather.show(QuickSaveDraft(content: .web(URL(string: "https://example.com/from-the-bar")!), title: "From the bar", source: "From Safari"))
             check("the panel opens", feather.isVisible)
@@ -331,12 +356,15 @@ enum SelfTest {
                 feather.showPiles()
                 feather.drop(AppModel.read(board), into: pile.uid)
                 let dropped = blocks().first { $0.urlString == "https://example.com/dropped" }
+                feather.show(page)
+                check("the panel offers the pile you last saved to", feather.state.pile == pile.uid)
                 check("dropping a link on a pile saves it there", dropped?.collection?.uid == pile.uid && dropped?.status == .kept)
                 // The same link again, onto the feather: it stays in its pile, and Undo leaves it there.
                 let savedAt = dropped?.createdAt
-                feather.drop(AppModel.read(board), into: nil)
+                feather.drop(AppModel.read(board), into: nil, chosen: false)
                 check("a link you already have stays in its pile", dropped?.collection?.uid == pile.uid && feather.state.saved?.message == "Already in Bar test",
                       feather.state.saved?.message ?? "nothing saved")
+                check("dropping on the feather itself doesn't change the pile offered", model.lastPile == pile.uid)
                 feather.undo()
                 check("Undo never removes a Block you already had",
                       dropped?.isGone == false && dropped?.collection?.uid == pile.uid && dropped?.createdAt == savedAt)
@@ -346,8 +374,17 @@ enum SelfTest {
                 check("a copied password is never offered", QuickSaveSource.clipboard(board).content == .nothing)
                 board.releaseGlobally()
                 if let dropped { model.delete([dropped.uid], undo: nil) }
+                let scope = model.scope
+                model.lastPile = nil
+                model.scope = .collection(pile.uid)
+                model.addNote()
+                if let note = model.selection { model.delete([note], undo: nil) }
+                model.scope = scope
+                check("saving into a pile in the window counts too", model.lastPile == pile.uid)
                 context.delete(pile)
                 model.save()
+                feather.show(page)
+                check("a deleted pile falls back to the Inbox", feather.state.pile == nil)
             }
             feather.close()
             check("the panel closes", !feather.isVisible)
