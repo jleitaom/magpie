@@ -26,6 +26,8 @@ final class MenuBarIcon: NSObject, NSWindowDelegate, NSDraggingDestination {
 
     /// Whether macOS gave the feather a place in the menu bar, for the self-test.
     var isInMenuBar: Bool { statusItem.isVisible && statusItem.button?.window != nil && statusItem.button?.image != nil }
+    /// What the panel opens under, for the self-test.
+    var button: NSStatusBarButton? { statusItem.button }
     /// Whether the feather takes links, pictures, files and text, for the self-test.
     var acceptsDrops: Bool { statusItem.button?.window?.delegate === self }
 
@@ -69,7 +71,7 @@ final class MenuBarIcon: NSObject, NSWindowDelegate, NSDraggingDestination {
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let items = AppModel.read(sender.draggingPasteboard)
         guard !items.isEmpty else { return false }
-        model.menuBarPanel.drop(items, into: nil)
+        model.menuBarPanel.drop(items, into: nil, chosen: false)
         return true
     }
 }

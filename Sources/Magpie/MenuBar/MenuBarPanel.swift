@@ -19,19 +19,24 @@ final class MenuBarPanelState {
 }
 
 /// The panel under the feather. Like Quick Save, it takes the keyboard without bringing Magpie
-/// forward, so you stay in the app you're in. A click anywhere else, or Escape, closes it.
-final class MenuBarPanel {
+/// forward, so you stay in the app you're in. A click anywhere else, Escape, another app or
+/// another Space closes it.
+final class MenuBarPanel: NSObject, NSWindowDelegate {
     let state = MenuBarPanelState()
     private var panel: NSPanel?
     private unowned let model: AppModel
     private weak var button: NSStatusBarButton?
     private var monitors: [Any] = []
-    private var activation: (any NSObjectProtocol)?
+    private var observers: [any NSObjectProtocol] = []
+    private var isOpen = false
+    /// When a press elsewhere closed it. The same press can reach the feather too, and must not open it again.
+    private var pressedAwayAt: TimeInterval = 0
     private var reading: Task<Void, Never>?
     private var closing: Task<Void, Never>?
 
     init(model: AppModel) {
         self.model = model
+        super.init()
     }
 
     var isVisible: Bool { panel?.isVisible ?? false }
@@ -40,7 +45,9 @@ final class MenuBarPanel {
     // MARK: Opening
 
     func toggle(under button: NSStatusBarButton?) {
-        if isVisible { close() } else { open(under: button) }
+        if isOpen { close(); return }
+        guard ProcessInfo.processInfo.systemUptime - pressedAwayAt > 0.3 else { return }
+        open(under: button)
     }
 
     /// Opens at once, then fills in the page you're on when the browser answers.
@@ -57,20 +64,27 @@ final class MenuBarPanel {
         reset()
         state.page = .save
         state.draft = draft
+        state.pile = model.collection(model.lastPile)?.uid
         present(under: button)
         panel?.makeKeyAndOrderFront(nil)
     }
 
     /// Something is being dragged onto the feather: the piles, to drop it on.
     func showPiles(under button: NSStatusBarButton? = nil) {
-        if isVisible, state.page == .piles { return }
+        // Back over the feather, or a second drag right after the first: keep watching this one.
+        if isOpen, state.page == .piles { closeAfterDrag(); return }
         reset()
         state.page = .piles
         present(under: button)
         // Not key: the drag belongs to the app it came from.
         panel?.orderFrontRegardless()
+        closeAfterDrag()
+    }
+
+    /// Nothing says that a drag ended somewhere else, so watch for the mouse button's release.
+    private func closeAfterDrag() {
         guard button != nil else { return }
-        // Nothing says that a drag ended somewhere else, so watch for the mouse button's release.
+        closing?.cancel()
         closing = Task {
             while !Task.isCancelled, NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for: .milliseconds(150)) }
             // A drop here is still being read, and shows what it saved.
@@ -80,13 +94,15 @@ final class MenuBarPanel {
     }
 
     func close() {
+        guard isOpen else { return }
+        isOpen = false   // first: ordering out resigns key, which comes back here
         reset()
         panel?.orderOut(nil)
         button?.highlight(false)
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
-        if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
-        activation = nil
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
     }
 
     private func reset() {
@@ -107,9 +123,10 @@ final class MenuBarPanel {
     }
 
     /// Saves what was dropped, says so, and closes by itself unless the pointer is on the panel.
-    func drop(_ items: [Incoming], into pile: UUID?) {
+    /// `chosen` is false when it was let go on the feather, without picking a pile.
+    func drop(_ items: [Incoming], into pile: UUID?, chosen: Bool = true) {
         closing?.cancel()
-        guard let saved = model.saveFromPanel(items, title: nil, to: pile) else { close(); return }
+        guard let saved = model.saveFromPanel(items, title: nil, to: pile, chosen: chosen) else { close(); return }
         state.saved = saved
         state.page = .save
         closing = Task {
@@ -123,6 +140,8 @@ final class MenuBarPanel {
         guard let saved = state.saved else { return }
         model.undo(saved)
         state.saved = nil
+        // After a drop there is no page to go back to.
+        if state.draft == nil { close() }
     }
 
     /// Closes the panel first, so it's never in the way (or in a screenshot).
@@ -137,24 +156,48 @@ final class MenuBarPanel {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         self.button = button
+        isOpen = true
         place(panel, height: panel.frame.height)
+        // Sized for what it shows now, before it's on screen, so it doesn't jump.
+        panel.contentView?.layoutSubtreeIfNeeded()
         // After the click, which would clear it.
-        Task { if isVisible { button?.highlight(true) } }
+        Task { if isOpen { button?.highlight(true) } }
         guard monitors.isEmpty else { return }
-        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in self?.close() }) {
-            monitors.append(monitor)
-        }
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            self?.pressed(at: NSEvent.mouseLocation)
+        }) { monitors.append(monitor) }
+        // Escape works whatever has the focus in the panel.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard let self, event.keyCode == 53, event.window === self.panel else { return event }
+            self.close()
+            return nil
+        }) { monitors.append(monitor) }
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
             // The feather closes it itself. Other windows of Magpie count as elsewhere.
             if let self, let window = event.window, window !== self.panel, window !== self.button?.window,
                window.level < .popUpMenu { self.close() }
             return event
         }) { monitors.append(monitor) }
-        activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
-                                                                       object: nil, queue: .main) { [weak self] _ in
-            // Dragging can bring another app forward. The piles, and what a drop saved, close by themselves.
-            MainActor.assumeIsolated { if self?.closing == nil { self?.close() } }
+        observers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                // Dragging can bring another app forward. The piles, and what a drop saved, close by themselves.
+                MainActor.assumeIsolated { if self?.closing == nil { self?.close() } }
+            }
         }
+    }
+
+    /// A press outside Magpie. macOS can report one on the feather here as well: that one is the feather's.
+    func pressed(at point: NSPoint) {
+        if let feather = button?.window?.frame, feather.insetBy(dx: -2, dy: -2).contains(point) { return }
+        pressedAwayAt = ProcessInfo.processInfo.systemUptime
+        close()
+    }
+
+    /// Something else took the keyboard (Spotlight, another panel).
+    func windowDidResignKey(_ notification: Notification) {
+        guard isOpen, button != nil, state.page == .save else { return }
+        pressedAwayAt = ProcessInfo.processInfo.systemUptime
+        close()
     }
 
     /// Under the feather, kept inside the screen. The top edge stays put as the content changes.
@@ -182,6 +225,7 @@ final class MenuBarPanel {
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
+        panel.delegate = self
         let view = MenuBarPanelView(panel: self) { [weak self, weak panel] height in
             guard let self, let panel, height > 0, abs(panel.frame.height - height) > 0.5 else { return }
             self.place(panel, height: height)

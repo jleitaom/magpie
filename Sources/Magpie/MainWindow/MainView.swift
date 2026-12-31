@@ -529,7 +529,7 @@ enum DropReader {
     static let ownBlock = UTType.magpieBlock.identifier
 
     static func read(_ providers: [NSItemProvider], into model: AppModel) {
-        for provider in providers { load(provider) { if let item = $0 { model.save(item) } } }
+        for provider in providers { load(provider) { if let item = $0 { model.save(item); model.rememberOpenPile() } } }
     }
 
     /// Reads them all, then hands them over together, in the order they were dropped.

@@ -328,6 +328,7 @@ struct MagpieCommands: Commands {
         panel.prompt = "Add"
         guard panel.runModal() == .OK else { return }
         panel.urls.forEach { model.save(.file($0)) }
+        if !panel.urls.isEmpty { model.rememberOpenPile() }
     }
 }
 

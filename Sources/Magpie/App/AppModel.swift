@@ -287,6 +287,19 @@ final class AppModel {
 
     // MARK: Saving
 
+    /// The pile you last saved something into, which the menu bar panel offers first. Nil: the Inbox.
+    /// Test libraries keep it to themselves.
+    @ObservationIgnored var lastPile: UUID? = AppModel.keepsLastPile
+        ? UserDefaults.standard.string(forKey: "lastPile").flatMap(UUID.init) : nil {
+        didSet { if Self.keepsLastPile { UserDefaults.standard.set(lastPile?.uuidString, forKey: "lastPile") } }
+    }
+    private static let keepsLastPile = ProcessInfo.processInfo.environment["APP_STORE"] == nil
+
+    /// Something was saved in the window: remember its pile, when one is open.
+    func rememberOpenPile() {
+        if case .collection(let uid) = scope { lastPile = uid }
+    }
+
     /// Where new blocks go: into the open collection, or the Inbox.
     func place(_ block: Block) {
         if case .collection(let uid) = scope, let target = collection(uid) {
@@ -400,6 +413,7 @@ final class AppModel {
         let block = Block(kind: .note, title: "New note")
         block.siteName = "Note"
         place(block)
+        rememberOpenPile()
         selection = block.uid
     }
 
@@ -408,6 +422,7 @@ final class AppModel {
         block.siteName = "Checklist"
         block.checklist = [ChecklistItem(text: "")]
         place(block)
+        rememberOpenPile()
         selection = block.uid
     }
 
@@ -416,6 +431,7 @@ final class AppModel {
         let items = Self.read(pasteboard)
         guard !items.isEmpty else { flash("Nothing to paste"); return }
         for item in items { save(item) }
+        rememberOpenPile()
         if items.count > 1 { flash("Saved \(items.count) blocks") }
     }
 
@@ -1440,6 +1456,7 @@ final class AppModel {
         if !title.isEmpty { block.title = title }
         if !edited.note.isEmpty { block.note = edited.note }
         if !staysPut { move(block, to: collection(edited.collection), undo: nil, announce: false) }
+        if let pile = edited.collection { lastPile = pile }
         if !edited.tags.isEmpty { addTags(edited.tags, to: block) }
         save()
         flash(staysPut ? "Already in \(whereabouts(of: block))" : "Saved to \(block.collection?.name ?? "the Inbox")")
@@ -1767,7 +1784,8 @@ final class AppModel {
 
     /// Saves from the menu bar panel into a pile (nil: the Inbox), whatever the window shows.
     /// A link that's already saved stays where it is, unless a pile was chosen for it.
-    func saveFromPanel(_ items: [Incoming], title: String?, to pile: UUID?) -> PanelSave? {
+    /// `chosen`: you picked the pile, so it's the one offered next time.
+    func saveFromPanel(_ items: [Incoming], title: String?, to pile: UUID?, chosen: Bool = true) -> PanelSave? {
         let target = collection(pile)
         var result = PanelSave()
         var last: Block?, stayed = false
@@ -1792,6 +1810,7 @@ final class AppModel {
             last = block
         }
         guard let last else { return nil }
+        if chosen { lastPile = target?.uid }
         save()
         let count = result.created.count + result.known.count
         let place = target?.name ?? "the Inbox"

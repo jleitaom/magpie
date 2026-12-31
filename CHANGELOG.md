@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-30
+
+### Changed
+
+- **The menu bar panel starts on the pile you last saved to**, from the panel, Quick Save or the window, instead of always the Inbox
+
+### Fixed
+
+- **The menu bar panel closes when it should.** Clicking the feather again could close it and open it straight back up. Escape now always closes it, and so does switching to another Space or typing somewhere else
+- The menu bar panel opens at its right size, and Undo after dropping something on the feather no longer leaves it on “Looking…”
+
 ## [1.4.1] - 2026-12-28
 
 ### Fixed
